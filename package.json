@@ -1,0 +1,28 @@
+{
+  "name": "igcse-library",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Functional staging environment for the IGCSE Library subscription website.",
+  "scripts": {
+    "build": "npm run check && npm run check:chapters && npm run check:email && npm run check:accounts && npm run check:storage",
+    "check:storage": "node --check start.js && node --check runtime.js && node --check mysql-store.js && node --check production-storage.js && node --check storage-gate.js && node --check storage-lock.js && node --check storage-backups.js && node --check storage-backup-scheduler.js && node --check scripts/storage-backup.js && node --check scripts/storage-restore.js",
+    "check:accounts": "node --check account-lifecycle.js && node --check tests/account-lifecycle-storage.test.js && node --check tests/account-billing.test.js && node --check tests/account-lifecycle-api.test.js && node --check tests/account-lifecycle-ui.test.js && node --check tests/account-lifecycle-email.test.js && node --check tests/account-lifecycle-races.test.js && node --check tests/account-lifecycle-webhooks.test.js && node --check tests/account-lifecycle-slow-requests.test.js",
+    "check:email": "node --check signup-email.js && node --check email-verification.js && node --check tests/signup-email-template.test.js && node --check tests/email-verification.test.js && node --check tests/email-verification-ui.test.js",
+    "check:chapters": "node --check chapter-purchases.js && node --check tests/chapters.test.js",
+    "start": "node start.js",
+    "backup": "node scripts/storage-backup.js",
+    "restore": "node scripts/storage-restore.js",
+    "check": "node --check app.js && node --check server.js && node --check config.js && node --check google-auth.js && node --check google-signin.js && node --check scripts/reset-staging.js && node --check scripts/remove-tutor-identity.js && node --check pdf-service.js && node --check pdf-viewer.js && node --check application-validation.js && node --check site-validation.js && node --check tutor-applications.js && node --check email-service.js && node --check stripe-payments.js && node --check invoices.js && node --check commissions.js && node --check tests/commissions.test.js && node --check tests/google.test.js && node --check tests/staging.test.js && node --check tests/pdf.test.js && node --check tests/env.test.js && node --check tests/tutor-removal.test.js && node --check tests/tutor-applications.test.js && node --check tests/site-validation.test.js && node --check tests/stripe.test.js && node --check maintenance.js && node --check maintenance-page.js && node --check tests/maintenance.test.js && node --check website-pages.js && node --check tests/website-pages.test.js && node --check enquiry-replies.js && node --check tests/enquiry-replies.test.js && node --check tests/enquiry-reply-ui.test.js",
+    "test": "node --test tests/*.test.js",
+    "reset:staging": "node scripts/reset-staging.js"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^1.1.1",
+    "dotenv": "^18.0.9",
+    "google-auth-library": "^11.3.3",
+    "mysql2": "^3.24.6",
+    "nodemailer": "^10.6.0",
+    "pdfjs-dist": "6.4.299",
+    "stripe": "^23.1.0"
+  }
+}
