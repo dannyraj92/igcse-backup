@@ -4,8 +4,9 @@ For Hostinger database storage, private uploads, daily recovery copies and
 restore instructions, see [STORAGE_BACKUPS.md](STORAGE_BACKUPS.md).
 Use **start.js** as the Hostinger entry file and **npm run build** as the build
 command, with no output directory. Local JSON demo mode remains available;
-production storage uses MySQL. This storage update does not finish password
-recovery or enable live Stripe/Google settings.
+production storage uses MySQL. Password recovery is implemented using the existing
+email settings; see [PASSWORD_RECOVERY.md](PASSWORD_RECOVERY.md). Final live
+Stripe/Google settings still need to be supplied and tested.
 
 Page editors are grouped under **Admin Dashboard → Website Pages**.
 See [WEBSITE_PAGES_GUIDE.md](WEBSITE_PAGES_GUIDE.md) for Homepage, About,

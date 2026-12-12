@@ -1,7 +1,8 @@
 # Storage and backups
 
 This update prepares database storage and backups. It does not enable live
-Stripe payments, change Google settings, or finish password recovery. The
+Stripe payments or change Google settings. Password recovery is described in
+[PASSWORD_RECOVERY.md](PASSWORD_RECOVERY.md). The
 storage tests use temporary test data; the real Hostinger connection, private
 paths and recovery process still need to be checked on your hosting account.
 

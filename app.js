@@ -172,6 +172,10 @@ const state = {
   verificationMessage: "",
   verificationError: "",
   verificationComplete: false,
+  passwordRecovery: {
+    busy: false, email: "", message: "", error: "", token: "",
+    invalidLink: false, complete: false, revision: 0,
+  },
   accountLifecycleBusy: false,
   accountLifecycleError: "",
   accountLifecycleNotice: null,
@@ -1842,12 +1846,188 @@ function renderSignIn(params) {
             <input class="input" id="auth-password" name="password" type="password" autocomplete="${signup ? "new-password" : "current-password"}" required />
           </div>
           <button class="button" type="submit">${signup ? "Create account" : "Sign in"}</button>
-          <button class="button ghost" type="button" data-action="password-reset">Forgot password?</button>
+          ${signup ? "" : '<a class="password-recovery-link" href="#/forgot-password">Forgot password?</a>'}
         </form>
         <p>${signup ? "Already have an account?" : "New to IGCSE Library?"} <a href="#/signin${signup ? "" : "?mode=signup"}">${signup ? "Sign in" : "Create an account"}</a></p>
       </section>
     </div>
   `;
+}
+
+function clearPasswordRecovery() {
+  state.passwordRecovery = {
+    busy: false, email: "", message: "", error: "", token: "",
+    invalidLink: false, complete: false, revision: state.passwordRecovery.revision + 1,
+  };
+}
+
+function passwordRecoveryLinks() {
+  return `<div class="password-recovery-actions">
+    <a class="button secondary" href="#/signin">Back to sign in</a>
+    <a class="profile-back-link" href="#/admin">Admin sign-in</a>
+  </div>`;
+}
+
+function renderForgotPassword() {
+  const recovery = state.passwordRecovery;
+  return `<div class="auth-wrap"><section class="auth-card password-recovery-card">
+    <h1>Forgot password?</h1>
+    <p>Enter your account email address. If it belongs to an eligible account, we’ll email you a password-reset link.</p>
+    <form id="forgot-password-form" aria-busy="${recovery.busy}">
+      <div class="field"><label for="recovery-email">Email address</label>
+        <input class="input" id="recovery-email" name="email" type="email" autocomplete="email" maxlength="254" value="${escapeHtml(recovery.email)}" required ${recovery.busy ? "disabled" : ""} />
+      </div>
+      ${recovery.message ? `<p class="verification-feedback" role="status" tabindex="-1" id="recovery-feedback">${escapeHtml(recovery.message)}</p>` : ""}
+      ${recovery.error ? `<p class="password-error" role="alert" tabindex="-1" id="recovery-error">${escapeHtml(recovery.error)}</p>` : ""}
+      <button class="button" type="submit" ${recovery.busy ? "disabled" : ""}>${recovery.busy ? "Sending…" : recovery.message ? "Send another link" : "Send reset link"}</button>
+    </form>
+    <p class="password-recovery-help">Reset links work once and expire after 30 minutes. Check your spam folder too.</p>
+    <p class="password-recovery-help">If you use Google, continue signing in with Google.</p>
+    ${passwordRecoveryLinks()}
+  </section></div>`;
+}
+
+function capturePasswordResetToken(params) {
+  if (!params.has("token")) return;
+  const token = params.get("token") || "";
+  clearPasswordRecovery();
+  state.passwordRecovery.token = /^[a-f0-9]{64}$/.test(token) && params.getAll("token").length === 1 ? token : "";
+  state.passwordRecovery.invalidLink = !state.passwordRecovery.token;
+  // Keep the secret in memory only, out of address-bar history and referrers.
+  if (getRoute().route === "reset-password") window.history?.replaceState(null, "", "#/reset-password");
+}
+
+function renderResetPassword(params) {
+  capturePasswordResetToken(params);
+  const recovery = state.passwordRecovery;
+  const usable = /^[a-f0-9]{64}$/.test(recovery.token);
+  return `<div class="auth-wrap"><section class="auth-card password-recovery-card">
+    <h1>${recovery.complete ? "Password reset" : "Choose a new password"}</h1>
+    ${recovery.complete
+      ? `<p class="verification-feedback" role="status" tabindex="-1" id="recovery-feedback">${escapeHtml(recovery.message || "Your password has been reset. Sign in with your new password.")}</p><p>Your previous sign-in sessions have ended. Sign in again to continue.</p>`
+      : usable
+        ? "<p>Choose a password with 15–128 characters. This link works once and expires after 30 minutes.</p>"
+        : '<p class="password-error" role="alert">This reset link is incomplete, expired or no longer available. Open the latest email or request a new link.</p>'}
+    ${recovery.error ? `<p class="password-error" role="alert" tabindex="-1" id="recovery-error">${escapeHtml(recovery.error)}</p>` : ""}
+    ${usable && !recovery.complete ? `<form id="reset-password-form" aria-busy="${recovery.busy}">
+      <div class="field"><label for="recovery-password">New password</label>
+        <input class="input" id="recovery-password" name="newPassword" type="password" autocomplete="new-password" minlength="15" maxlength="128" aria-describedby="recovery-password-help" required ${recovery.busy ? "disabled" : ""} />
+        <small id="recovery-password-help">Use 15–128 characters. A phrase with several words is easy to remember.</small>
+      </div>
+      <div class="field"><label for="recovery-confirm">Confirm new password</label>
+        <input class="input" id="recovery-confirm" name="confirmPassword" type="password" autocomplete="new-password" minlength="15" maxlength="128" required ${recovery.busy ? "disabled" : ""} />
+      </div>
+      <button class="button" type="submit" ${recovery.busy ? "disabled" : ""}>${recovery.busy ? "Saving…" : "Save new password"}</button>
+    </form>` : ""}
+    ${!recovery.complete ? '<p><a class="password-recovery-link" href="#/forgot-password">Request a new reset link</a></p>' : ""}
+    ${passwordRecoveryLinks()}
+  </section></div>`;
+}
+
+async function requestPasswordReset(form) {
+  const recovery = state.passwordRecovery;
+  if (recovery.busy) return;
+  const email = (form.elements.namedItem("email")?.value || "").trim().toLowerCase();
+  recovery.email = email;
+  recovery.message = "";
+  recovery.error = "";
+  if (email.length > 254 || !/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(email)) {
+    recovery.error = "Enter a valid email address.";
+    render({ preserveScroll: true });
+    document.querySelector("#recovery-email")?.focus?.();
+    return;
+  }
+  const revision = recovery.revision;
+  recovery.busy = true;
+  render({ preserveScroll: true });
+  try {
+    const result = await api("/api/auth/forgot-password", { method: "POST", body: JSON.stringify({ email }) });
+    if (state.passwordRecovery.revision !== revision) return;
+    recovery.message = result.message || "If that email belongs to an eligible account, we’ll send a password-reset link. Check your inbox and spam folder.";
+  } catch (error) {
+    if (state.passwordRecovery.revision === revision) recovery.error = error.message;
+  } finally {
+    if (state.passwordRecovery.revision === revision) {
+      recovery.busy = false;
+      if (getRoute().route === "forgot-password") {
+        render({ preserveScroll: true });
+        document.querySelector(recovery.error ? "#recovery-error" : "#recovery-feedback")?.focus?.();
+      }
+    }
+  }
+}
+
+async function resetForgottenPassword(form) {
+  const recovery = state.passwordRecovery;
+  if (recovery.busy || recovery.complete) return;
+  const token = recovery.token;
+  const newPassword = form.elements.namedItem("newPassword")?.value || "";
+  const confirmPassword = form.elements.namedItem("confirmPassword")?.value || "";
+  recovery.error = "";
+  if (!/^[a-f0-9]{64}$/.test(token)) {
+    recovery.invalidLink = true;
+    recovery.error = "Request a new password-reset link.";
+    render({ preserveScroll: true });
+    return;
+  }
+  if (newPassword.length < 15 || newPassword.length > 128 || confirmPassword !== newPassword) {
+    recovery.error = confirmPassword !== newPassword ? "The passwords do not match." : "Use a password between 15 and 128 characters.";
+    render({ preserveScroll: true });
+    document.querySelector(confirmPassword !== newPassword ? "#recovery-confirm" : "#recovery-password")?.focus?.();
+    return;
+  }
+  const revision = recovery.revision;
+  recovery.busy = true;
+  render({ preserveScroll: true });
+  try {
+    const result = await api("/api/auth/reset-password", {
+      method: "POST", body: JSON.stringify({ token, newPassword, confirmPassword }),
+    });
+    // Resetting never creates a session. Drop cached private account data too.
+    state.user = null;
+    clearCustomerAccess();
+    state.adminData = null;
+    state.staffData = null;
+    state.homepageDraft = null;
+    state.websitePageDrafts = {};
+    state.materialSubjectDrafts = {};
+    state.materialPublicationDraft = null;
+    state.maintenanceDraft = null;
+    state.maintenanceDirty = false;
+    state.emailTemplateDraft = null;
+    state.emailTemplateDefaults = null;
+    state.emailTemplateTest = null;
+    state.emailTemplateFeedback = "";
+    state.emailTemplateError = "";
+    state.verificationMessage = "";
+    state.verificationError = "";
+    state.verificationComplete = false;
+    state.checkout = null;
+    state.chapters = { resourceIds: [], resources: [], orders: [], pending: null };
+    state.accountLifecycleNotice = null;
+    state.accountLifecycleError = "";
+    if (state.passwordRecovery.revision !== revision) return;
+    recovery.token = "";
+    recovery.complete = true;
+    recovery.message = result.message || "Your password has been reset. Sign in with your new password.";
+    form.reset?.();
+  } catch (error) {
+    if (state.passwordRecovery.revision === revision) {
+      recovery.error = error.message;
+      if (error.code === "PASSWORD_RESET_INVALID" || error.field === "token") {
+        recovery.token = "";
+        recovery.invalidLink = true;
+      }
+    }
+  } finally {
+    if (state.passwordRecovery.revision === revision) {
+      recovery.busy = false;
+      if (getRoute().route === "reset-password") {
+        render({ preserveScroll: true });
+        document.querySelector(recovery.error ? "#recovery-error" : "#recovery-feedback")?.focus?.();
+      }
+    }
+  }
 }
 
 function emailVerificationRequired() {
@@ -2545,6 +2725,7 @@ function renderAdmin() {
               <input class="input" id="admin-password" name="password" type="password" autocomplete="current-password" required />
             </div>
             <button class="button" type="submit">Open Admin Dashboard</button>
+            <a class="password-recovery-link" href="#/forgot-password">Forgot password?</a>
           </form>
           <p class="auth-note">After signing in, select your name → Change password before sharing the site.</p>
         </section>
@@ -3058,7 +3239,7 @@ async function checkMaintenance() {
     const before = state.maintenance;
     state.maintenance = result.maintenance;
     if (result.maintenance.enabled && !result.bypass) {
-      if (!["admin", "verify-email"].includes(getRoute().route)) { location.reload(); return; }
+      if (!["admin", "verify-email", "forgot-password", "reset-password"].includes(getRoute().route)) { location.reload(); return; }
       if (state.user?.role === "admin") {
         state.user = null;
         state.adminData = null;
@@ -4035,13 +4216,14 @@ function renderNotFound() {
 function render({ preserveScroll = false } = {}) {
   window.GoogleSignIn?.reset();
   const current = getRoute();
-  const route = inactiveCustomer() ? "reactivate-account" : current.route;
+  const recoveryRoute = ["forgot-password", "reset-password"].includes(current.route);
+  const route = inactiveCustomer() && !recoveryRoute ? "reactivate-account" : current.route;
   const params = current.params;
   if (inactiveCustomer() && current.route !== route) {
     closeModal();
     window.history?.replaceState(null, "", "#/reactivate-account");
   }
-  if (state.maintenance.enabled && state.user?.role !== "admin" && !["admin", "verify-email"].includes(route)) {
+  if (state.maintenance.enabled && state.user?.role !== "admin" && !["admin", "verify-email", "forgot-password", "reset-password"].includes(route)) {
     location.replace("/" + location.hash);
     return;
   }
@@ -4059,6 +4241,8 @@ function render({ preserveScroll = false } = {}) {
     request: () => renderRequest(params),
     "be-a-tutor": () => renderTutorApplication(),
     signin: () => renderSignIn(params),
+    "forgot-password": () => renderForgotPassword(),
+    "reset-password": () => renderResetPassword(params),
     "verify-email": () => renderEmailVerification(params),
     "reactivate-account": () => renderAccountLifecycle(),
     "account-deactivated": () => renderAccountClosed(),
@@ -4075,7 +4259,7 @@ function render({ preserveScroll = false } = {}) {
     contact: () => renderInfo("contact"),
     policies: () => renderInfo("policies"),
   };
-  main.innerHTML = (!["verify-email", "signin", "admin", "reactivate-account", "account-deactivated", "account-deleted"].includes(route) ? renderVerificationNotice() : "") +
+  main.innerHTML = (!["verify-email", "signin", "admin", "forgot-password", "reset-password", "reactivate-account", "account-deactivated", "account-deleted"].includes(route) ? renderVerificationNotice() : "") +
     (views[route] || renderNotFound)();
   document.body.classList.toggle("invoice-open", route === "invoice");
   prepareForms(main);
@@ -4086,7 +4270,7 @@ function render({ preserveScroll = false } = {}) {
   clearInterval(countdownTimer);
   updateCountdown();
   countdownTimer = setInterval(updateCountdown, 1000);
-  document.title = `${route === "home" ? "" : `${!views[route] ? "Page not found" : route === "pricing" && !state.subscriptionsEnabled ? "Buy materials" : route === "be-a-tutor" ? "Be a tutor" : route === "tutor-dashboard" ? "Tutor dashboard" : route === "change-password" ? "Change password" : route === "verify-email" ? "Verify email" : capitalize(route)} · `}IGCSE Library`;
+  document.title = `${route === "home" ? "" : `${!views[route] ? "Page not found" : route === "pricing" && !state.subscriptionsEnabled ? "Buy materials" : route === "be-a-tutor" ? "Be a tutor" : route === "tutor-dashboard" ? "Tutor dashboard" : route === "change-password" ? "Change password" : route === "verify-email" ? "Verify email" : route === "forgot-password" ? "Forgot password" : route === "reset-password" ? "Reset password" : capitalize(route)} · `}IGCSE Library`;
   if (!preserveScroll) window.scrollTo({ top: 0, behavior: "instant" });
 }
 
@@ -4455,7 +4639,8 @@ document.addEventListener("click", async (event) => {
     }
   }
   if (action === "password-reset") {
-    showToast("Password-reset email is not connected in staging. Contact the administrator.");
+    clearPasswordRecovery();
+    go("forgot-password");
   }
   if (action === "payment-details") {
     try {
@@ -4770,6 +4955,14 @@ function fileToDataUrl(file, errorMessage = "The PDF could not be read.") {
 document.addEventListener("submit", async (event) => {
   event.preventDefault();
   const formId = formElementId(event.target);
+  if (formId === "forgot-password-form") {
+    await requestPasswordReset(event.target);
+    return;
+  }
+  if (formId === "reset-password-form") {
+    await resetForgottenPassword(event.target);
+    return;
+  }
   if (formId === "admin-email-template-form") {
     await editEmailTemplate("save", event.target);
     return;
@@ -5397,6 +5590,9 @@ document.addEventListener("keydown", (event) => {
 window.addEventListener("hashchange", () => {
   closeModal();
   const route = getRoute();
+  if (!["forgot-password", "reset-password"].includes(route.route) ||
+      (route.route === "forgot-password" && (state.passwordRecovery.token ||
+        state.passwordRecovery.complete || state.passwordRecovery.invalidLink))) clearPasswordRecovery();
   if (route.route === "verify-email" && route.params.get("token")) {
     state.verificationComplete = false;
     state.verificationMessage = "";
@@ -5411,6 +5607,8 @@ async function bootstrap() {
   localStorage.removeItem("igcse-user");
   localStorage.removeItem("igcse-subscription");
   if (["/admin", "/admin/"].includes(location.pathname) && !location.hash) location.hash = "#/admin";
+  if (["/forgot-password", "/forgot-password/"].includes(location.pathname) && !location.hash) location.hash = "#/forgot-password";
+  if (["/reset-password", "/reset-password/"].includes(location.pathname) && !location.hash) location.hash = "#/reset-password";
   try {
     await refreshStagingState();
   } catch (error) {

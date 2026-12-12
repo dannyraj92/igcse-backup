@@ -42,6 +42,7 @@ const { defaultSignupEmailTemplate } = require("./signup-email");
 const {
   createEmailVerification, needsEmailVerification, cancelVerificationJobs,
 } = require("./email-verification");
+const { createPasswordRecovery, cancelPasswordResetJobs } = require("./password-recovery");
 const {
   accountStatus, beginAccountClosure, finishAccountClosure, reactivateAccount,
   dueCustomerDeletions, purgeCustomer,
@@ -852,8 +853,8 @@ function readBody(request, limit = 12 * 1024 * 1024) {
   });
 }
 
-async function readJson(request) {
-  const raw = await readBody(request);
+async function readJson(request, limit) {
+  const raw = await readBody(request, limit);
   let body;
   try {
     body = raw ? JSON.parse(raw) : {};
@@ -942,6 +943,10 @@ function createAppServer(options = {}) {
   const verificationNow = options.verificationNow || Date.now;
   const verification = createEmailVerification(store, {
     mailer, env: options.verificationEnv || process.env, now: verificationNow,
+  });
+  const passwordRecovery = createPasswordRecovery(store, {
+    mailer, env: options.passwordRecoveryEnv || options.verificationEnv || process.env,
+    now: options.passwordRecoveryNow || verificationNow, passwordRecord,
   });
   const outbox = createOutboxWorker(store, mailer, { now: verificationNow });
   const enquiryReplies = createEnquiryReplySender(store, mailer);
@@ -1390,6 +1395,7 @@ function createAppServer(options = {}) {
       // A delayed login cannot revive a deleted account or a password changed mid-request.
       const current = database.users.find((item) => item.id === user.id);
       if (!current || current.passwordChangedAt !== user.passwordChangedAt ||
+          current.hash !== user.hash || current.salt !== user.salt ||
           accountStatus(current) === "pending_deletion") {
         throw Object.assign(new Error("Sign in again to continue."), { statusCode: 401 });
       }
@@ -1734,6 +1740,7 @@ function createAppServer(options = {}) {
     const maintenanceEntry = [
       "/api/status", "/api/auth/login", "/api/auth/logout",
       "/api/auth/verify-email", "/api/auth/resend-verification",
+      "/api/auth/forgot-password", "/api/auth/reset-password",
       "/api/account/deactivate", "/api/account/delete", "/api/account/reactivate",
     ].includes(pathname);
     if (maintenance.enabled && !bypass && !maintenanceEntry) {
@@ -1797,6 +1804,8 @@ function createAppServer(options = {}) {
       await store.update((database) => {
         const account = beginAccountClosure(database, user.id, action, accountNow());
         cancelVerificationJobs(database, user.id);
+        cancelPasswordResetJobs(database, user.id);
+        delete account.passwordReset;
         if (account.emailVerification) {
           delete account.emailVerification.tokenHash;
           delete account.emailVerification.expiresAt;
@@ -2081,6 +2090,43 @@ function createAppServer(options = {}) {
       return;
     }
 
+    if (method === "POST" && ["/api/auth/forgot-password", "/api/auth/reset-password"].includes(pathname)) {
+      response.setHeader("Referrer-Policy", "no-referrer");
+      response.setHeader("X-Robots-Tag", "noindex, nofollow");
+      if (!/^application\/json(?:\s*;|$)/i.test(request.headers["content-type"] || "")) {
+        json(response, 415, { error: "Send password recovery details as JSON." });
+        return;
+      }
+      const requesting = pathname === "/api/auth/forgot-password";
+      verificationRateLimit(request, requesting ? "password-recovery-request" : "password-recovery-reset",
+        requesting ? 30 : 60, requesting ? 3600000 : 15 * 60000);
+      const body = await readJson(request, 4096);
+      const fields = requesting ? ["email"] : ["token", "newPassword", "confirmPassword"];
+      if (!body || typeof body !== "object" || Array.isArray(body) ||
+          Object.keys(body).some((key) => !fields.includes(key))) {
+        json(response, 400, { error: "Send only the listed password recovery details." });
+        return;
+      }
+      if (requesting) {
+        const result = await passwordRecovery.request(body.email);
+        json(response, 200, { message: result.message });
+        // Sending is asynchronous so provider latency cannot reveal which
+        // addresses have an account or hold the request open.
+        if (options.emailWorker !== false && !workersStopped) {
+          void storageGate.withShared(() => outbox.flush()).catch(() => {});
+        }
+      } else {
+        const result = await passwordRecovery.reset(body);
+        for (const [key, challenge] of googleChallenges) {
+          if (challenge.userId === result.userId) googleChallenges.delete(key);
+        }
+        passwordChangeAttempts.delete(result.userId);
+        await clearSession(request, response);
+        json(response, 200, { reset: true, message: result.message });
+      }
+      return;
+    }
+
     if (method === "POST" && pathname === "/api/auth/login") {
       const body = await readJson(request);
       const database = (await store.read());
@@ -2344,6 +2390,8 @@ function createAppServer(options = {}) {
           Object.assign(current, passwordRecord(newPassword), {
             passwordChangedAt: new Date().toISOString(),
           });
+          cancelPasswordResetJobs(database, current.id);
+          delete current.passwordReset;
           addActivity(database, "security", "Account password changed", current.email);
           return current;
         });
@@ -3483,7 +3531,9 @@ function createAppServer(options = {}) {
       }
       const maintenance = await currentMaintenance();
       if (maintenance.enabled && publicFile === "index.html" &&
-          !["/admin", "/admin/", "/verify-email", "/verify-email/"].includes(requestPath) && (await sessionUser(request))?.role !== "admin") {
+          !["/admin", "/admin/", "/verify-email", "/verify-email/",
+            "/forgot-password", "/forgot-password/", "/reset-password", "/reset-password/"].includes(requestPath) &&
+          (await sessionUser(request))?.role !== "admin") {
         sendMaintenancePage(request, response, maintenance);
         return;
       }
@@ -3494,7 +3544,8 @@ function createAppServer(options = {}) {
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
         "X-Frame-Options": "SAMEORIGIN",
-        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Referrer-Policy": /^\/(?:forgot-password|reset-password)\/?$/.test(requestPath)
+          ? "no-referrer" : "strict-origin-when-cross-origin",
         "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
         "Content-Security-Policy":
           `default-src 'self'; style-src 'self' 'unsafe-inline'${googleAuth.settings.configured ? " https://accounts.google.com/gsi/style" : ""}; script-src 'self'${googleAuth.settings.configured ? " https://accounts.google.com/gsi/client" : ""}; img-src 'self' data:; connect-src 'self'${googleAuth.settings.configured ? " https://accounts.google.com/gsi/" : ""}; frame-src 'self'${googleAuth.settings.configured ? " https://accounts.google.com/gsi/" : ""}; frame-ancestors 'self'; base-uri 'self'; form-action 'self' https://checkout.stripe.com`,

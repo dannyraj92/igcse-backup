@@ -2,6 +2,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { accountStatus } = require("./account-lifecycle");
+const { passwordResetObsolete } = require("./password-recovery");
 
 const validAddress = (value) => typeof value === "string" && /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(value);
 
@@ -68,6 +69,7 @@ function mailSummary(database, applicationId) {
 function createOutboxWorker(store, mailer, { now = Date.now } = {}) {
   let running = false;
   const signupEmail = (job) => ["email-verification", "google-welcome"].includes(job.kind);
+  const privateLinkEmail = (job) => signupEmail(job) || job.kind === "password-reset";
   const welcomeObsolete = (job, user) =>
     !user || user.role !== "customer" || accountStatus(user) !== "active" ||
     !user.googleSubject || !user.emailVerifiedAt || user.email !== job.to;
@@ -75,6 +77,7 @@ function createOutboxWorker(store, mailer, { now = Date.now } = {}) {
     !Number.isFinite(Date.parse(job.expiresAt)) || Date.parse(job.expiresAt) <= now();
   function obsolete(database, job) {
     const user = database.users.find((item) => item.id === job.userId);
+    if (job.kind === "password-reset") return passwordResetObsolete(database, job, now());
     if (job.kind === "google-welcome") return welcomeObsolete(job, user);
     return job.kind === "email-verification" &&
       (!user || accountStatus(user) !== "active" || expired(job) ||
@@ -82,7 +85,7 @@ function createOutboxWorker(store, mailer, { now = Date.now } = {}) {
   }
   function retire(job) {
     if (["pending", "sending"].includes(job.status)) {
-      job.status = job.kind === "email-verification" && expired(job) ? "expired" : "cancelled";
+      job.status = ["email-verification", "password-reset"].includes(job.kind) && expired(job) ? "expired" : "cancelled";
     }
     delete job.text; delete job.html; delete job.inlineLogo;
   }
@@ -107,6 +110,7 @@ function createOutboxWorker(store, mailer, { now = Date.now } = {}) {
           job.status === "pending" && (!applicationId || job.applicationId === applicationId) &&
           (!scope.verificationUserId || (job.kind === "email-verification" && job.userId === scope.verificationUserId)) &&
           (!scope.signupUserId || (signupEmail(job) && job.userId === scope.signupUserId)) &&
+          (!scope.passwordResetUserId || (job.kind === "password-reset" && job.userId === scope.passwordResetUserId)) &&
           (force || new Date(job.nextAttemptAt).getTime() <= now() ||
             (job.kind === "email-verification" &&
               (!Number.isFinite(Date.parse(job.expiresAt)) || Date.parse(job.expiresAt) <= now())))).slice(0, 10);
@@ -140,7 +144,7 @@ function createOutboxWorker(store, mailer, { now = Date.now } = {}) {
               current.sentAt = new Date(now()).toISOString();
               current.messageId = messageId || "";
               delete current.lastError;
-              if (signupEmail(current)) {
+              if (privateLinkEmail(current)) {
                 delete current.text; delete current.html; delete current.inlineLogo;
               }
             } else {
@@ -149,7 +153,7 @@ function createOutboxWorker(store, mailer, { now = Date.now } = {}) {
               const delay = Math.min(24 * 60 * 60 * 1000, 60000 * 2 ** Math.min(current.attempts, 10));
               current.nextAttemptAt = new Date(now() + delay).toISOString();
             }
-            if (signupEmail(current) && obsolete(database, current)) retire(current);
+            if (privateLinkEmail(current) && obsolete(database, current)) retire(current);
           });
         }
       } finally { running = false; }

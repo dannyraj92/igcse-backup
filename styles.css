@@ -80,6 +80,16 @@
 .verification-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 24px; }
 .verification-actions .profile-back-link { margin: 0; }
 .verification-feedback, .email-template-feedback { color: var(--yellow); }
+.auth-card.password-recovery-card h1 { font-size: clamp(1.8rem, 6vw, 2.6rem); font-weight: 550; }
+.password-recovery-card { min-width: 0; }
+.password-recovery-card p { overflow-wrap: anywhere; }
+.password-recovery-card .field { min-width: 0; }
+.password-recovery-card .input { width: 100%; min-width: 0; }
+.password-recovery-card .password-recovery-help { color: var(--ink-soft); font-size: 0.9rem; line-height: 1.65; }
+.password-recovery-link { color: var(--ink-soft); text-align: center; text-decoration: underline; text-underline-offset: 4px; }
+.password-recovery-link:hover, .password-recovery-link:focus-visible { color: #fff; }
+.password-recovery-actions { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin-top: 26px; }
+.password-recovery-actions .profile-back-link { margin: 0; }
 .account-controls { margin-top: 32px; padding-top: 28px; border-top: 1px solid var(--line); }
 .account-controls h3 { margin-top: 0; font-size: 1.35rem; font-weight: 550; }
 .account-controls-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
@@ -101,6 +111,8 @@
   .email-template-actions, .verification-actions { flex-direction: column; align-items: stretch; }
   .email-template-actions > *, .verification-actions > * { width: 100%; text-align: center; }
   .verification-actions > .profile-back-link { width: 100%; }
+  .password-recovery-actions { flex-direction: column; align-items: stretch; }
+  .password-recovery-actions > * { width: 100%; text-align: center; white-space: normal; }
   .email-verification-notice { align-items: stretch; flex-direction: column; padding: 18px; gap: 16px; }
   .email-verification-notice .button { width: 100%; text-align: center; }
   .account-controls-actions .button.small { min-height: 44px; }

@@ -7,7 +7,7 @@
     "build": "npm run check && npm run check:chapters && npm run check:email && npm run check:accounts && npm run check:storage",
     "check:storage": "node --check start.js && node --check runtime.js && node --check mysql-store.js && node --check production-storage.js && node --check storage-gate.js && node --check storage-lock.js && node --check storage-backups.js && node --check storage-backup-scheduler.js && node --check scripts/storage-backup.js && node --check scripts/storage-restore.js",
     "check:accounts": "node --check account-lifecycle.js && node --check tests/account-lifecycle-storage.test.js && node --check tests/account-billing.test.js && node --check tests/account-lifecycle-api.test.js && node --check tests/account-lifecycle-ui.test.js && node --check tests/account-lifecycle-email.test.js && node --check tests/account-lifecycle-races.test.js && node --check tests/account-lifecycle-webhooks.test.js && node --check tests/account-lifecycle-slow-requests.test.js",
-    "check:email": "node --check signup-email.js && node --check email-verification.js && node --check tests/signup-email-template.test.js && node --check tests/email-verification.test.js && node --check tests/email-verification-ui.test.js",
+    "check:email": "node --check signup-email.js && node --check email-verification.js && node --check tests/signup-email-template.test.js && node --check tests/email-verification.test.js && node --check tests/email-verification-ui.test.js && node --check password-recovery.js && node --check tests/password-recovery-service.test.js && node --check tests/password-recovery-api.test.js && node --check tests/password-recovery-ui.test.js",
     "check:chapters": "node --check chapter-purchases.js && node --check tests/chapters.test.js",
     "start": "node start.js",
     "backup": "node scripts/storage-backup.js",
@@ -20,8 +20,8 @@
     "@napi-rs/canvas": "^1.1.1",
     "dotenv": "^18.0.9",
     "google-auth-library": "^11.3.3",
-    "mysql2": "^3.26.5",
-    "nodemailer": "^10.6.5",
+    "mysql2": "^3.24.6",
+    "nodemailer": "^10.6.0",
     "pdfjs-dist": "6.4.299",
     "stripe": "^23.1.0"
   }
