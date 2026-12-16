@@ -7,9 +7,6 @@
 3. Select **Maintenance Page** and edit the settings or page text.
 4. Select **Save maintenance settings**. Changes take effect only after saving.
 
-“Owner Dashboard” is now called **Admin Dashboard**. Accounts, passwords and
-administrator permissions stay the same.
-
 Maintenance contains two tabs: **Maintenance Page** and **Email Templates**.
 The first opens by default. Switching tabs keeps unsaved drafts; each tab has
 its own save controls.
@@ -19,8 +16,9 @@ its own save controls.
 Turn **Maintenance mode** on and save to show visitors the existing purple book
 maintenance page. Customers and tutors cannot browse, open materials, submit
 ordinary forms or start a checkout while maintenance is on. Admins can continue
-using the website and dashboard. Email verification and resend requests remain
-available; verifying an email does not bypass maintenance or sign anyone in.
+using the website and dashboard. Email verification, resend requests and
+password-recovery pages remain available. Verifying an email or resetting a
+password does not bypass maintenance or sign anyone in.
 
 To reopen early, turn **Maintenance mode** off and save. This overrides the timer.
 The mode starts off when this feature is first installed.
@@ -78,6 +76,8 @@ The editor includes separate wording for **Google welcome** emails. New Gmail
 and Google Workspace customers receive this welcome without another verification
 step. Choose the email type under **Email to preview or test** to check either
 version. The greeting, footer and support address apply to both.
+Password-reset emails use the separate recovery flow; this editor does not
+change their wording. See [PASSWORD_RECOVERY.md](PASSWORD_RECOVERY.md).
 
 See [EMAIL_VERIFICATION.md](EMAIL_VERIFICATION.md) for the fields, private SMTP
 settings and delivery checks. A provider accepting a test email does not
@@ -85,10 +85,17 @@ guarantee inbox delivery. Complete a real mailbox check before deployment.
 
 ## Data, payments and deployment
 
-Settings and the end date are stored in the same private database as the rest
-of the site. They survive restarts and redeployments when your existing database
-path points to persistent storage. No new `.env` values, services or dependencies
-are needed. Existing customer data, PDFs, purchases and invoices are preserved.
+Settings and the end date are stored in MySQL with the other site records.
+Preserve the existing database and private `APP_DATA_DIR` across restarts and
+redeployments. Maintenance adds no separate environment settings.
+Customer data, PDFs, purchases and invoices are preserved.
+
+Deploy the complete package using Node.js 24 and `start.js`, with private
+uploads outside the source and public hosting directories. Follow
+[README.md](README.md) and [HOSTINGER_ENV.md](HOSTINGER_ENV.md) for production
+settings and hosting limits. Use [STORAGE_BACKUPS.md](STORAGE_BACKUPS.md) for
+backup and recovery operations; maintenance mode does not stop the application
+or replace the offline recovery procedure.
 
 Stripe's signed webhook endpoint continues working during maintenance, including
 payment confirmations from checkouts opened earlier. Webhook signature
@@ -105,6 +112,5 @@ Public page requests return HTTP 503 with `Retry-After` and no-cache headers.
 Keep HTML and `/api/*` excluded from any external CDN caching so customers receive
 the current setting.
 
-The original separate `maintenance folder` remains unchanged. The integrated
-page is rendered by `maintenance.js`, with `maintenance.css` and
-`maintenance-page.js`.
+The integrated page is rendered by `maintenance.js`, with `maintenance.css`
+and `maintenance-page.js`. All three files are included in this package.

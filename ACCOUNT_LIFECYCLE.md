@@ -6,7 +6,7 @@ Customers can find both options at **Profile → Account controls**.
 
 1. Choose **Deactivate account** and confirm.
 2. The website blocks private access and signs the customer out.
-3. All subscriptions are cancelled immediately. Existing open checkout pages are expired.
+3. The website cancels subscriptions and expires open checkout pages. Access stays restricted while Stripe confirms billing cancellation.
 4. The customer appears under **Admin Dashboard → Customers → Deactivated Users**.
 5. On their next password or Google sign-in, they see **“Do you want to reactivate your account?”**
 6. Confirming restores the account. It does not restart subscriptions or billing. Previously purchased individual materials are available again.
@@ -32,14 +32,15 @@ inherit the old account's purchases, subscriptions or invoices.
 
 ## Automatic cleanup
 
-The Node.js server checks on startup and every minute while it is running.
-Deletion dates and pending cancellations are saved in the existing private
-database, so restarting or redeploying does not restart the 60-day countdown.
-Keep that database outside the deployment directory, as described in the
-Hostinger setup instructions.
+The application checks on startup and every minute while it is running.
+Deletion dates and pending cancellations are saved in MySQL, so restarting or
+redeploying does not restart the 60-day countdown. Preserve the existing MySQL
+database and durable private `APP_DATA_DIR` when deploying.
 
 If the server is stopped at a deletion deadline, cleanup runs when it starts
 again. A pending billing cancellation must finish before permanent removal.
+Verify that scheduled account maintenance runs on the actual hosting plan;
+managed hosting does not guarantee a continuously running background worker.
 
 ## What is removed and retained
 
@@ -58,14 +59,23 @@ deletion does not erase existing backups or records held by Stripe.
 
 ## Setup and checks
 
-No new environment variables or dependencies are needed. Subscription
-cancellation uses the existing server-side Stripe settings.
+Deploy the complete production package with Node.js 24 and `start.js`, following
+[README.md](README.md) and [HOSTINGER_ENV.md](HOSTINGER_ENV.md). Production uses
+MySQL and private uploads under `APP_DATA_DIR`, outside the source and public
+hosting directories. Account controls add no separate environment settings.
+Subscription cancellation uses the configured server-side Stripe integration.
+
+A deactivated customer can recover an existing website password, but resetting
+it does not reactivate the account or restart billing. Recovery is unavailable
+while closure is pending or after a deletion request. See
+[PASSWORD_RECOVERY.md](PASSWORD_RECOVERY.md) for the current recovery flow.
 
 The feature has automated checks for password and Google sign-in, cancellation
 failures and retries, direct URL access, session revocation, the 60-day
 deadline, profile photo cleanup and replacement-account isolation. Tests use
 temporary databases and simulated payment and email services.
 
-Before enabling this on a hosted site, deploy all changed server modules,
-restart the Node.js app and test the complete flow with disposable accounts and
-Stripe sandbox subscriptions.
+Before launch, test the complete flow with disposable accounts and
+owner-controlled Stripe test subscriptions as described in
+[STRIPE_PAYMENT_SETUP.md](STRIPE_PAYMENT_SETUP.md). Preserve MySQL and uploads
+together through the recovery procedure in [STORAGE_BACKUPS.md](STORAGE_BACKUPS.md).

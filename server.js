@@ -839,16 +839,21 @@ function readBody(request, limit = 12 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
+    let exceeded = false;
     request.on("data", (chunk) => {
+      if (exceeded) return;
       size += chunk.length;
       if (size > limit) {
+        exceeded = true;
+        chunks.length = 0;
         reject(Object.assign(new Error("Request is too large."), { statusCode: 413 }));
-        request.destroy();
         return;
       }
       chunks.push(chunk);
     });
-    request.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    request.on("end", () => {
+      if (!exceeded) resolve(Buffer.concat(chunks).toString("utf8"));
+    });
     request.on("error", reject);
   });
 }
@@ -917,9 +922,31 @@ function saveMaterialFile(storagePath, resource, body, upload) {
 }
 
 function createAppServer(options = {}) {
+  const env = options.env || process.env;
+  const production = !env.NODE_ENV || env.NODE_ENV === "production";
+  // Production storage is opened by the runtime after its private-path checks.
+  // Never silently create a local demo database when that setup is missing.
+  if (production && !options.store) {
+    throw Object.assign(new Error("Production storage must be supplied by the application runtime."), {
+      code: "STORAGE_CONFIGURATION",
+    });
+  }
+  let publicOrigin = "";
+  if (production && env.PUBLIC_BASE_URL) {
+    try {
+      const url = new URL(env.PUBLIC_BASE_URL);
+      if (url.protocol !== "https:" || url.username || url.password ||
+          url.search || url.hash || url.pathname !== "/") throw new Error();
+      publicOrigin = url.origin;
+    } catch {
+      throw Object.assign(new Error("PUBLIC_BASE_URL must be the website's HTTPS origin without a path."), {
+        code: "ENV_CONFIGURATION",
+      });
+    }
+  }
   const store = options.store || createStore(
-    options.dbPath || process.env.STAGING_DB_PATH || defaultDbPath,
-    options.storagePath || process.env.STAGING_STORAGE_PATH || defaultStoragePath,
+    options.dbPath || env.STAGING_DB_PATH || defaultDbPath,
+    options.storagePath || env.STAGING_STORAGE_PATH || defaultStoragePath,
   );
   const passwordChangeAttempts = new Map();
   const storageGate = options.storageGate || createStorageGate();
@@ -936,37 +963,61 @@ function createAppServer(options = {}) {
   const accountNow = options.accountNow || Date.now;
   let accountMaintenanceRunning = false;
   const applicationStoragePath = options.applicationStoragePath ||
-    process.env.TUTOR_APPLICATION_STORAGE_PATH || path.join(path.dirname(store.storagePath), "tutor-applications");
+    env.TUTOR_APPLICATION_STORAGE_PATH || path.join(path.dirname(store.storagePath), "tutor-applications");
   const profilePhotoStoragePath = options.profilePhotoStoragePath ||
     path.join(path.dirname(store.storagePath), "profile-photos");
-  const mailer = options.mailer || createMailer();
+  const mailer = options.mailer || createMailer(env);
   const verificationNow = options.verificationNow || Date.now;
   const verification = createEmailVerification(store, {
-    mailer, env: options.verificationEnv || process.env, now: verificationNow,
+    mailer, env: options.verificationEnv || env, now: verificationNow,
   });
   const passwordRecovery = createPasswordRecovery(store, {
-    mailer, env: options.passwordRecoveryEnv || options.verificationEnv || process.env,
+    mailer, env: options.passwordRecoveryEnv || options.verificationEnv || env,
     now: options.passwordRecoveryNow || verificationNow, passwordRecord,
   });
   const outbox = createOutboxWorker(store, mailer, { now: verificationNow });
   const enquiryReplies = createEnquiryReplySender(store, mailer);
-  const payments = createStripePayments(options.stripeEnv || process.env, options.stripeClient);
-  const googleAuth = createGoogleAuth(options.googleEnv || process.env, options.googleClient);
+  const payments = createStripePayments(options.stripeEnv || env, options.stripeClient);
+  const googleAuth = createGoogleAuth(options.googleEnv || env, options.googleClient);
   const renderMaterialPage = options.renderPdfPage || renderPdfPage;
   let applicationUploads = 0;
   let profilePhotoUploads = 0;
   let pdfRenders = 0;
   let googleVerifications = 0;
-  const allowStagingActivation = !payments.settings.configured &&
-    process.env.NODE_ENV !== "production" && process.env.STAGING_ALLOW_TEST_ACTIVATION === "true";
+  const allowStagingActivation = !production && !payments.settings.configured &&
+    env.STAGING_ALLOW_TEST_ACTIVATION === "true";
   const maintenanceNow = options.maintenanceNow || Date.now;
 
-  function verificationRateLimit(request, action, limit, window = 3600000) {
+  function secureCookie(request) {
+    return production || env.COOKIE_SECURE === "true" || request.socket.encrypted === true ||
+      request.headers["x-forwarded-proto"] === "https";
+  }
+
+  function requestOrigin(request) {
+    if (production) return publicOrigin || `https://${request.headers.host}`;
+    return `${secureCookie(request) ? "https" : "http"}://${request.headers.host}`;
+  }
+
+  function sendRequestError(response, error, fallbackStatus = 500) {
+    const status = Number.isInteger(error.statusCode) && error.statusCode >= 400 &&
+      error.statusCode <= 599 ? error.statusCode : fallbackStatus;
+    const concealed = production && status >= 500 && !error.safePaymentError;
+    json(response, status, {
+      error: concealed || !error.statusCode
+        ? "The website could not complete the request. Please try again."
+        : error.message,
+      ...(!concealed && error.field ? { field: error.field } : {}),
+      ...(!concealed && ["GOOGLE_LINK_REQUIRED", "ACCOUNT_PENDING_DELETION",
+        "ACCOUNT_BILLING_PENDING", "ACCOUNT_INACTIVE"].includes(error.code) ? { code: error.code } : {}),
+    });
+  }
+
+  function verificationRateLimit(request, action, limit, window = 3600000, identity) {
     const now = verificationNow();
     for (const [key, attempt] of verificationAttempts) {
       if (attempt.endsAt <= now) verificationAttempts.delete(key);
     }
-    const key = `${action}:${request.socket.remoteAddress || "unknown"}`;
+    const key = `${action}:${identity || request.socket.remoteAddress || "unknown"}`;
     const attempt = verificationAttempts.get(key) || { count: 0, endsAt: now + window };
     if (attempt.count >= limit || verificationAttempts.size >= 10000) {
       throw Object.assign(new Error("Too many requests. Please wait before trying again."), { statusCode: 429 });
@@ -1402,7 +1453,7 @@ function createAppServer(options = {}) {
       database.sessions = (database.sessions || []).filter((item) => item.expiresAt > now && item.tokenHash !== previousHash);
       database.sessions.push({ tokenHash, userId: user.id, expiresAt: now + 8 * 60 * 60 * 1000 });
     });
-    const secure = process.env.COOKIE_SECURE === "true" || request.headers["x-forwarded-proto"] === "https";
+    const secure = secureCookie(request);
     response.setHeader("Set-Cookie", `igcse_session=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=28800${secure ? "; Secure" : ""}`);
   }
 
@@ -1414,11 +1465,11 @@ function createAppServer(options = {}) {
         database.sessions = (database.sessions || []).filter((item) => item.tokenHash !== tokenHash);
       });
     }
-    response.setHeader("Set-Cookie", "igcse_session=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0");
+    response.setHeader("Set-Cookie", `igcse_session=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0${secureCookie(request) ? "; Secure" : ""}`);
   }
 
   function googleCookie(request, token, maxAge = 300) {
-    const secure = process.env.COOKIE_SECURE === "true" || request.headers["x-forwarded-proto"] === "https";
+    const secure = secureCookie(request);
     return `igcse_google=${token}; HttpOnly; Path=/api/auth/google; SameSite=Lax; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
   }
 
@@ -1426,11 +1477,7 @@ function createAppServer(options = {}) {
     if (!googleAuth.settings.configured) {
       throw Object.assign(new Error("Google sign-in is not configured yet."), { statusCode: 503 });
     }
-    const scheme = process.env.COOKIE_SECURE === "true" || request.headers["x-forwarded-proto"] === "https" ? "https" : "http";
-    if (process.env.NODE_ENV === "production" && scheme !== "https") {
-      throw Object.assign(new Error("Google sign-in requires HTTPS on the live website."), { statusCode: 503 });
-    }
-    if (request.headers.origin !== `${scheme}://${request.headers.host}`) {
+    if (request.headers.origin !== requestOrigin(request)) {
       throw Object.assign(new Error("Open Google sign-in from this website."), { statusCode: 403 });
     }
     if (!/^application\/json(?:\s*;|$)/i.test(request.headers["content-type"] || "")) {
@@ -1725,7 +1772,9 @@ function createAppServer(options = {}) {
     if (!["GET", "HEAD"].includes(method) && request.headers.origin) {
       let origin;
       try { origin = new URL(request.headers.origin); } catch {}
-      if (!origin || origin.host !== request.headers.host) {
+      if (!origin || (production
+        ? origin.origin !== requestOrigin(request) || origin.href !== `${origin.origin}/`
+        : origin.host !== request.headers.host)) {
         json(response, 403, { error: "Cross-site requests are not allowed." });
         return;
       }
@@ -1757,7 +1806,7 @@ function createAppServer(options = {}) {
       const subscription =
         activeCustomer ? accountSubscription(database, user.id) : null;
       json(response, 200, {
-        mode: "staging",
+        mode: production ? "production" : "staging",
         maintenance,
         stripeConfigured: payments.settings.configured,
         stripeMode: payments.settings.mode,
@@ -2049,14 +2098,18 @@ function createAppServer(options = {}) {
           applicationRequestId: body.requestId, applicationStatus: "pending",
           appliedAt: new Date().toISOString(), dateOfBirth: "", address: "",
         };
-        const adminEmail = process.env.TUTOR_APPLICATION_ADMIN_EMAIL ||
+        const adminEmail = env.TUTOR_APPLICATION_ADMIN_EMAIL ||
           database.users.find((user) => user.role === "admin")?.email;
         if (!validAddress(adminEmail)) {
           json(response, 503, { error: "Applications are temporarily unavailable. Please contact the library." });
           return;
         }
-        const baseUrl = (process.env.PUBLIC_BASE_URL ||
-          `http://${process.env.HOST || "127.0.0.1"}:${process.env.PORT || "4173"}`).replace(/\/$/, "");
+        if (production && !publicOrigin) {
+          json(response, 503, { error: "Applications are temporarily unavailable. Please contact the library." });
+          return;
+        }
+        const baseUrl = (env.PUBLIC_BASE_URL ||
+          `http://${env.HOST || "127.0.0.1"}:${env.PORT || "4173"}`).replace(/\/$/, "");
         const emails = applicationEmails(tutor, adminEmail, baseUrl);
         const files = saveApplicationFiles(applicationStoragePath, photo, resume);
         tutor.profilePhoto = files.photo;
@@ -2128,10 +2181,26 @@ function createAppServer(options = {}) {
     }
 
     if (method === "POST" && pathname === "/api/auth/login") {
-      const body = await readJson(request);
+      if (!/^application\/json(?:\s*;|$)/i.test(request.headers["content-type"] || "")) {
+        json(response, 415, { error: "Send sign-in details as JSON." });
+        return;
+      }
+      // Managed hosts may share one reverse-proxy address across customers.
+      // Bound aggregate traffic while limiting each identity independently;
+      // client-supplied forwarding headers cannot choose either rate key.
+      verificationRateLimit(request, "password-login-network", 1000, 15 * 60000);
+      const body = await readJson(request, 4096);
+      if (Object.keys(body).some((key) => !["email", "password"].includes(key)) ||
+          typeof body.email !== "string" || !validEmail(body.email) ||
+          typeof body.password !== "string" || !body.password || body.password.length > 128) {
+        json(response, 400, { error: "Enter a valid email address and your password." });
+        return;
+      }
+      verificationRateLimit(request, "password-login-account", 30, 15 * 60000,
+        crypto.createHash("sha256").update(cleanEmail(body.email)).digest("hex"));
       const database = (await store.read());
       const user = database.users.find((item) => item.email === cleanEmail(body.email));
-      if (!user || !comparePassword(String(body.password || ""), user)) {
+      if (!user || !comparePassword(body.password, user)) {
         json(response, 401, { error: "Email or password is incorrect." });
         return;
       }
@@ -2183,7 +2252,7 @@ function createAppServer(options = {}) {
           return user;
         });
       } catch (error) {
-        json(response, error.statusCode || 400, { error: error.message });
+        sendRequestError(response, error);
         return;
       }
       await createSession(request, response, newUser);
@@ -2405,7 +2474,7 @@ function createAppServer(options = {}) {
           passwordChangeAttempts.set(user.id, attempts);
         }
         if (!error.statusCode) throw error;
-        json(response, error.statusCode, { error: error.message });
+        sendRequestError(response, error);
         return;
       }
       passwordChangeAttempts.delete(user.id);
@@ -2580,7 +2649,7 @@ function createAppServer(options = {}) {
       if (!user) return;
       if (!requireVerifiedCustomer(response, user)) return;
       if (!allowStagingActivation) {
-        json(response, 403, { error: "Staging subscription activation is disabled." });
+        json(response, 403, { error: "Payment confirmation is required to activate a subscription." });
         return;
       }
       const body = await readJson(request);
@@ -2621,7 +2690,7 @@ function createAppServer(options = {}) {
           return created;
         });
       } catch (error) {
-        json(response, error.statusCode || 400, { error: error.message });
+        sendRequestError(response, error);
         return;
       }
       json(response, 201, { subscription: publicSubscription(subscription) });
@@ -2860,7 +2929,7 @@ function createAppServer(options = {}) {
       const user = await requireUser(request, response, "customer");
       if (!user) return;
       if (!user.stripeCustomerId) {
-        json(response, 409, { error: "This staging account is not linked to Stripe yet." });
+        json(response, 409, { error: "This account is not linked to Stripe yet." });
         return;
       }
       const portal = await payments.portal(user.stripeCustomerId);
@@ -3338,7 +3407,7 @@ function createAppServer(options = {}) {
             addActivity(database, "plan", "Subscription plan created", plan.name);
           });
         } catch (error) {
-          json(response, error.statusCode || 400, { error: error.message });
+          sendRequestError(response, error);
           return;
         }
         json(response, 201, { plan });
@@ -3488,7 +3557,7 @@ function createAppServer(options = {}) {
             return subscription;
           });
         } catch (error) {
-          json(response, error.statusCode || 400, { error: error.message });
+          sendRequestError(response, error);
           return;
         }
         if (!result) {
@@ -3520,8 +3589,8 @@ function createAppServer(options = {}) {
       const publicFile = publicFiles.has(relativePath) ? relativePath : "index.html";
       // Local Google origins and Stripe return URLs must share the same cookie host.
       if (googleAuth.settings.configured && publicFile === "index.html" &&
-          ["GET", "HEAD"].includes(request.method) && process.env.NODE_ENV !== "production") {
-        const configuredOrigin = new URL(process.env.PUBLIC_BASE_URL || "http://127.0.0.1:4173");
+          ["GET", "HEAD"].includes(request.method) && !production) {
+        const configuredOrigin = new URL(env.PUBLIC_BASE_URL || "http://127.0.0.1:4173");
         if (configuredOrigin.protocol === "http:" && configuredOrigin.hostname === "localhost" &&
             request.headers.host === `127.0.0.1:${configuredOrigin.port || "80"}`) {
           response.writeHead(307, { Location: `${configuredOrigin.origin}${url.pathname}${url.search}`, "Cache-Control": "no-store" });
@@ -3557,12 +3626,7 @@ function createAppServer(options = {}) {
         console.error("A website request failed. Check storage availability and private server settings.");
       }
       if (!response.headersSent) {
-        json(response, error.statusCode || 500, {
-          error: error.statusCode ? error.message : "The staging server could not complete the request.",
-          ...(error.field ? { field: error.field } : {}),
-          ...(["GOOGLE_LINK_REQUIRED", "ACCOUNT_PENDING_DELETION", "ACCOUNT_BILLING_PENDING",
-            "ACCOUNT_INACTIVE"].includes(error.code) ? { code: error.code } : {}),
-        });
+        sendRequestError(response, error);
       } else {
         response.end();
       }

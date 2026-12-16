@@ -10,7 +10,9 @@ The website now starts with **individual purchases only**. Customers choose chap
 
 This brings back the Plans cards, monthly/annual billing choices and annual discount banner. Individual purchases remain available below the plan cards. Turn the setting off and save again to return to individual purchases only.
 
-The saved setting is in the private database (`subscriptionsEnabled`), not `.env`. No new environment variables, Stripe keys or dependencies are needed.
+The saved setting is in MySQL (`subscriptionsEnabled`), not in environment
+settings. It uses the configured Stripe integration; enabling the switch does
+not configure payments.
 
 Turning subscriptions off blocks new website subscription checkouts, including direct API requests. It does **not** cancel existing subscriptions, stop renewals, remove paid access or delete accounts, invoices or purchases. Earlier Stripe-hosted checkout links may still complete. Verified payments and renewal webhooks continue to be processed, even when new subscription sales are paused. Existing customers can still manage or cancel their subscription from their account.
 
@@ -57,6 +59,11 @@ Keep purchased chapter PDFs available. Removing a PDF detaches it from the mater
 6. Select **Sign in to checkout** if asked, then sign in or create an account. Your cart returns for review. Select **Checkout** and pay once on Stripe's hosted checkout.
 7. After verified payment confirmation, open **My Library → Purchased chapters**.
 
+When Stripe settings are blank, the cart and subscription checkout show
+**Payments unavailable**. No unpaid activation alternative is offered.
+New email/password customers must verify their email before checkout.
+See [EMAIL_VERIFICATION.md](EMAIL_VERIFICATION.md).
+
 The total is the sum of the owner's saved material prices, in RM. For example, RM10 + RM15 + RM20 is one RM45 payment. Each material has quantity 1. There is no automatic bulk discount or recurring charge.
 
 The cart stays when filters change, you navigate to another page, or you refresh the page in the same browser. It is saved in browser storage as material IDs and quoted prices. Guest items are carried into the customer account on sign-in; different signed-in accounts have separate carts. The cart is not synchronized across computers or browsers. If browser storage is unavailable, it works in memory until the page closes.
@@ -83,7 +90,11 @@ The existing subscription tiers still cover their key stages. A Year 7 Mathemati
 
 ## Stripe settings
 
-No new environment variables or SDK dependencies are required. Keep using the existing private Stripe settings. Never upload them to GitHub.
+Use [STRIPE_PAYMENT_SETUP.md](STRIPE_PAYMENT_SETUP.md) for the authoritative
+Stripe keys, Snapshot webhook events, controlled testing and live-launch checks.
+Enter real values privately in Hostinger as described in
+[HOSTINGER_ENV.md](HOSTINGER_ENV.md). Blank settings leave payments unavailable;
+production does not grant test access without payment.
 
 The chapter checkout uses `mode: payment`, not `mode: subscription`. The server calculates prices from saved owner settings, checks the prices the customer reviewed and stores an immutable order quote. A verified webhook is the only route that grants access; visiting the return page does not.
 
@@ -98,23 +109,22 @@ charge.refunded
 
 Keep the existing subscription and invoice events enabled too. If your destination already receives all events, no event-selection change is needed.
 
-For the local Stripe CLI, use:
-
-```sh
-stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.expired,charge.refunded,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,invoice.paid,invoice.payment_failed --forward-to http://localhost:4173/api/webhooks/stripe
-```
-
-Keep the current CLI session's signing secret in the local private `.env`. Hosted Stripe destinations have their own signing secrets. Do not replace a hosted signing secret with a local CLI secret.
-
 Full refunds received through `charge.refunded` revoke that order's chapter access and preserve its invoice history. Partial refunds do not revoke individual chapters automatically; the owner must handle those cases separately. This feature does not issue refunds or transfer teacher commissions.
 
 ## Storage and deployment
 
-The existing private database gains a `chapterOrders` list. Orders, quoted prices, paid access and invoice snapshots stay in the same private database as the other account records. Existing users, passwords, plans, subscriptions, materials, commissions and tutor records are retained.
+Orders are stored as `chapterOrders` in MySQL. Quoted prices, paid access and
+invoice snapshots remain with the other private account records. Deployment
+must preserve the existing MySQL database and the private uploaded PDFs under
+`APP_DATA_DIR/uploads/materials`.
 
-Back up the database and private PDFs together. Do not run `reset:staging` to enable this feature.
+Deploy the complete source package with Node.js 24 and the `start.js` entry
+file. Follow [README.md](README.md) and [HOSTINGER_ENV.md](HOSTINGER_ENV.md);
+production does not use a source-folder JSON database.
+Back up MySQL and private uploads together using
+[STORAGE_BACKUPS.md](STORAGE_BACKUPS.md).
 
-Changed project files for this feature:
+Relevant source and tests:
 
 ```text
 app.js
@@ -127,33 +137,17 @@ tests/chapters.test.js
 tests/cart.test.js
 tests/subscription-sales.test.js
 CHAPTER_PURCHASES.md
-KT_GUIDE.md
 ```
 
-Upload matching paths into the existing repository only when ready. The `igcse-updates` folder is not refreshed automatically.
-
-## Undo the individual-first change
+## Change the sales layout or recover the site
 
 For the previous subscription-and-chapter layout, enable subscriptions and save. This changes no customer records.
 
-A separate restore point made before the individual-first change is stored locally at:
+To pause an individual material's new sales, disable **Allow individual purchase**
+and save its chapter settings. Existing purchases and invoices remain.
 
-```text
-/Users/daniel.raj/igcse-backups/before-individual-sales-20261130-ipO5Pz
-```
-
-For a full code rollback, follow its `RESTORE_README.md`. Keep the current private database and PDFs: restoring an older database could erase newer accounts, orders or invoices. No code rollback reverses Stripe charges or cancellations.
-
-## Reverting
-
-A local restore point was made before implementation:
-
-```text
-/Users/daniel.raj/igcse-backups/before-chapter-purchases-20261130-Gh3EX3
-```
-
-It contains `website-code.tar.gz` and a private data snapshot. The code archive excludes `.env`, `.git`, dependencies and private runtime storage.
-
-Ask for a rollback before extracting it over the project. Restore only the changes belonging to this feature; preserve later unrelated work.
-
-If new customers or payments exist, do not replace the live database with the old snapshot. That would lose newer records. Revert code or disable new chapter sales while retaining paid orders, invoices and customer access. Rolling back code does not refund a payment.
+Use a verified production recovery set and the procedure in
+[STORAGE_BACKUPS.md](STORAGE_BACKUPS.md) when recovery is necessary. Old local
+development snapshots are not included in this package. Replacing current data
+with an older snapshot can lose newer accounts, orders or invoices. A code
+rollback does not refund payments or reverse Stripe cancellations.

@@ -1,150 +1,145 @@
-# IGCSE Library website
+# IGCSE Library production package
 
-For Hostinger database storage, private uploads, daily recovery copies and
-restore instructions, see [STORAGE_BACKUPS.md](STORAGE_BACKUPS.md).
-Use **start.js** as the Hostinger entry file and **npm run build** as the build
-command, with no output directory. Local JSON demo mode remains available;
-production storage uses MySQL. Password recovery is implemented using the existing
-email settings; see [PASSWORD_RECOVERY.md](PASSWORD_RECOVERY.md). Final live
-Stripe/Google settings still need to be supplied and tested.
+This folder contains the website and its production startup, MySQL storage,
+private uploads and recovery tools. The final domain and live payment or Google
+settings can be added later. The application can start with those integrations
+blank once its database, private storage and initial administrator are configured.
 
-Page editors are grouped under **Admin Dashboard → Website Pages**.
-See [WEBSITE_PAGES_GUIDE.md](WEBSITE_PAGES_GUIDE.md) for Homepage, About,
-Contact and FAQs, Policies and terms, Online Tuition and Maintenance.
+Start with [HOSTINGER_ENV.md](HOSTINGER_ENV.md) for deployment and the complete
+settings reference. Use [.env.example](.env.example) as a blank template.
+See [RELEASE_CHECKS.md](RELEASE_CHECKS.md) for completed checks and the remaining
+hosted launch checks.
 
-Open **Admin Dashboard → Plans & Pricing** for two pricing tabs.
-**Subscription** contains the sales switch, monthly plan prices and annual
-discount; annual prices are calculated automatically. Use **Save sales options**,
-**Save annual discount** or **Save plan** for the setting you change.
-**Individual Pricing** contains chapter prices and PDF controls; select
-**Edit chapter → Save chapter** to apply changes. Switching tabs does not save.
-See [CHAPTER_PURCHASES.md](CHAPTER_PURCHASES.md) for the chapter buying flow.
+## Deploy to Hostinger
 
-Under **Admin Dashboard → Enquiries**, use **View submission → Quick reply**
-to read the full tuition request and send an email to its saved contact.
-See [ENQUIRY_REPLIES.md](ENQUIRY_REPLIES.md) for the email settings and sending steps.
+Deploy this folder as a **Node.js web app**. The application settings are:
 
-Maintenance controls are available under **Admin Dashboard → Website Pages → Maintenance**.
-See [MAINTENANCE_GUIDE.md](MAINTENANCE_GUIDE.md) for editable page content, timed
-maintenance, automatic/manual reopening and admin access during maintenance.
+| Setting | Value for this project |
+| --- | --- |
+| Framework preset | Other |
+| Runtime | Node.js |
+| Node.js version | 24 |
+| Package manager | npm |
+| Build command | `npm run build` |
+| Entry file | `start.js` |
+| Output directory | Leave unset |
 
-New email-and-password customers can browse after signup and must verify their
-email before paying. Edit the welcome and verification email under
-**Website Pages → Maintenance → Email Templates**. Maintenance has separate
-**Maintenance Page** and **Email Templates** tabs, each with its own save controls. See
-[EMAIL_VERIFICATION.md](EMAIL_VERIFICATION.md) for setup, existing account access,
-Google sign-in, previews and test emails. Test delivery to a real mailbox before
-deployment.
+`package.json` starts the same entry with `npm start`. The build checks the
+source; it creates no static output folder. Keep the source files, assets,
+`package.json`, `package-lock.json`, scripts and tests together. Install from the
+lockfile with `npm ci` when preparing a local checkout.
 
-This is a working functional staging environment based on the
-supplied developer brief.
+Upload source only. Keep real `.env` files, credentials, `node_modules`, JSON
+databases, uploads, recovery sets and personal files out of the deployment
+archive and Git repository. Hostinger installs the dependencies.
 
-Customer account deactivation, reactivation and 60-day deletion are described
-in [ACCOUNT_LIFECYCLE.md](ACCOUNT_LIFECYCLE.md). The controls are under Profile;
-closed accounts are listed under Admin Dashboard → Customers.
+Put this folder's **contents** at the repository root, with `package.json` and
+`start.js` beside each other. Include the hidden `.npmrc`, `.gitignore` and
+`.env.example` files. Do not nest the application inside another folder unless
+you also configure that folder as Hostinger's application root.
 
-## Run it
+Supply the private values in Hostinger's environment settings, then deploy or
+restart the app. The first launch requires the existing MySQL database details,
+a durable `APP_DATA_DIR`, and `ADMIN_EMAIL` plus `ADMIN_PASSWORD`. The app creates
+its own tables and initial administrator. A new production database has no demo
+customers, materials, purchases, invoices, enquiries or tutors.
 
-```bash
-npm ci
-npm start
-```
+Use the database already created in hPanel. This application creates its tables
+inside that database; it does not create a hosting database or database user.
+Do not import the staging JSON database for a new production site.
 
-Then open `http://127.0.0.1:4173`.
-Use Node.js 24 or newer. Run `npm ci` once after copying the project, and again
-when its dependencies change. Keep optional dependencies enabled: server-side
-PDF rendering uses the canvas package installed with PDF.js.
+## Domain and integrations
 
-## Staging accounts
+Before launching email, set `PUBLIC_BASE_URL` to the **current working HTTPS
+Hostinger origin**, with no page path. Update it when the final domain is
+connected. Verify the certificate and redirects before changing the setting.
 
-Initial staging login details are in the private `.env` file, not this guide:
+Missing integrations stay unavailable:
 
-- Customer: `STAGING_CUSTOMER_EMAIL` and `STAGING_CUSTOMER_PASSWORD`
-- Owner: `STAGING_ADMIN_EMAIL` and `STAGING_ADMIN_PASSWORD`
+- Blank Stripe keys keep checkout and billing actions unavailable. The app
+  does not grant a test subscription in production.
+- Blank `GOOGLE_CLIENT_ID` keeps Google sign-in unavailable. Email/password
+  sign-in remains available.
+- Missing SMTP settings keep outbound email unavailable. New customers can
+  browse, but must verify their email before paying. Password recovery also
+  needs working SMTP and `PUBLIC_BASE_URL`.
 
-Sign-in fields are blank. Enter the details privately. If you have already
-changed an account's password, use that new password instead.
+Configure the authorized `hello@igcselibrary.com` sender privately. Follow
+[PASSWORD_RECOVERY.md](PASSWORD_RECOVERY.md) for email and recovery checks and
+[STRIPE_PAYMENT_SETUP.md](STRIPE_PAYMENT_SETUP.md) for payment activation.
 
-Customer and administrator sign-in uses server-managed sessions. Subscriptions,
-catalogue changes, homepage text, subject cards, private tutor records and tuition enquiries are saved
-in the staging database. The Admin Dashboard includes **Website Pages → Homepage**
-for editing text, announcing coming-soon subjects, and showing, hiding or
-reordering cards. Stripe test mode can be
-enabled with protected environment settings. The official Stripe SDK creates
-hosted Checkout sessions using server-saved plan prices. The no-payment demo
-shortcut is disabled in this project's private settings.
+## Storage and recovery
 
-Follow [STRIPE_SANDBOX_QUICKSTART.md](./STRIPE_SANDBOX_QUICKSTART.md) to add your
-sandbox keys, run the local webhook listener and test the checkout button.
+MySQL holds accounts, hashed passwords, saved settings, sessions, purchases,
+invoices and email queue records. Private uploaded files live under
+`APP_DATA_DIR/uploads`. Choose a writable, durable server directory outside the
+source checkout, `public_html`, `hbuilds` and deployment replacement folders.
+Do not point it at a symbolic link.
 
-## Private settings
+Backups default to a 24-hour interval and retain seven completed recovery sets.
+They include the database and uploads. Keep a second private copy outside the
+hosting account and complete a restore exercise before launch.
 
-This Mac's private settings file is:
+The in-app scheduler runs while the application runs. Hostinger's managed app
+limits do not guarantee continuous background workers. Confirm actual backup
+timestamps, queued email processing and account maintenance on the deployed
+service. Establish an independent recovery arrangement if the hosting plan
+cannot provide the required schedule.
 
-```text
-/Users/daniel.raj/igcse-library/.env
-```
+Read [STORAGE_BACKUPS.md](STORAGE_BACKUPS.md) before operating backups. The
+offline commands require a stopped application and access to a Node.js command
+line. Confirm that recovery procedure with Hostinger; the managed Web/Cloud
+dashboard currently has no app Stop control and does not support npm commands
+through SSH; confirm Node.js command-line access separately. Do not delete a live application's storage lock.
 
-It contains server settings and initial staging credentials. Stripe keys use
-placeholders until you replace them privately. Price IDs are not required.
-The server reads this file using `dotenv`; settings supplied by your host take
-priority. Restart the server
-after changing settings.
+## Launch checklist
 
-The file is restricted to your operating-system user, excluded from Git and
-blocked from browser access by this server. Do not share it, put it in a public
-hosting folder or include it in KT screenshots. On a fresh project copy without
-`.env`, copy `.env.example` and fill the four staging account fields before
-creating a new database. Do not overwrite an existing `.env`.
+- [ ] Deploy with the settings above and enter the required private values.
+- [ ] Confirm the app reports ready and `/api/status` responds successfully.
+- [ ] Sign in to `/#/admin` with the configured administrator; confirm no demo
+  customers or materials were imported.
+- [ ] Enable maintenance while completing private setup and checking content.
+- [ ] Upload a disposable PDF and photo. Restart and redeploy, then confirm
+  the files, account and saved settings remain.
+- [ ] Verify unauthorized visitors cannot read purchased PDFs or private tutor
+  application files.
+- [ ] Set the current HTTPS `PUBLIC_BASE_URL`; check desktop and mobile pages.
+- [ ] Send verification and recovery emails from the real sender, confirm inbox
+  delivery, and complete password reset and session revocation checks.
+- [ ] Submit a tutor application and verify the owner notification, applicant
+  acknowledgement and private file access. Review enquiry reply delivery.
+- [ ] If enabling Google, register the current HTTPS origin and test sign-in
+  plus linking an existing password account.
+- [ ] Complete controlled Stripe test-mode checks, then follow the separate
+  live-key, live-webhook and live-transaction checklist before selling.
+- [ ] Check the first completed backup, keep an offsite copy, and prove the
+  restore procedure with matching accounts, invoices and PDFs.
+- [ ] Confirm who monitors runtime errors, failed email, backup age and Stripe
+  webhook/payment failures.
+- [ ] Review the public content and policies, then turn maintenance off.
 
-Existing accounts keep their passwords. `.env` seed settings apply only to a
-new database; use the website's **Change password** page for existing accounts.
-Customer and tutor passwords stay hashed in the private database. Profile
-details and uploaded PDFs remain in their separate private storage.
+The owner must review the contact details, business identity, resource rights,
+prices, refund and cancellation terms, subscription wording where enabled,
+privacy notice, tutor application consent, retention and account deletion
+information. The seeded website text is a starting point for that review.
 
-Change previously shared staging passwords before hosting the site. A private
-`.env` prevents further exposure; it does not change those passwords.
+When connecting the final domain, update `PUBLIC_BASE_URL`, Google's authorized
+origin, the Stripe live webhook endpoint, and provider/customer-facing website
+details. Use one canonical hostname and confirm that any apex/`www` alias
+redirects without starting a second app against the private directory. Restart
+and repeat the affected email, Google and payment checks. Queued emails may
+still contain the previous origin.
 
-## Content and tutors
+## Validation status
 
-There is no public tutor page, tutor biography section or tutor-selection field.
-Tuition requests go directly to the library, even when no tutors have been added.
-The owner display name is **Library Owner**; existing login credentials remain
-unchanged.
+`npm run build` checks source syntax. `npm test` exercises disposable fixtures
+and simulated integrations. Successful automated checks do not prove that the
+actual hosting database, filesystem, sender mailbox, Google project, live Stripe
+account or offsite restore procedure works.
 
-The dashboard's **Tutors** section manages private staff details. Select
-**Add tutor**, save the details, then **Create tutor login** to give that tutor
-access to their own material uploads and account Profile. Saving details alone
-does not grant sign-in access. Private staff records never appear in the public
-catalogue. The owner uses the existing owner account.
+Real hosting, email delivery, payment and recovery checks remain required
+before commercial launch. This package does not deploy itself or activate
+external services.
 
-Visitors can select **Online Tuition → Be a tutor** or the footer link to
-submit their details, photo and PDF/DOC/DOCX CV. Applications map to private
-tutor records and appear in **Admin Dashboard → Tutor applications**.
-Approval does not create a login or publish a profile.
-
-Application emails are implemented but need SMTP settings in the private `.env`.
-With blank settings, applications save and both emails remain queued. See
-[`TUTOR_APPLICATION_SETUP.md`](./TUTOR_APPLICATION_SETUP.md) for email setup,
-private storage, owner review and the KT walkthrough.
-
-Owners and tutors upload unlocked PDFs up to 8 MB and 100 pages. Customers with
-current, matching subscription access see the actual PDF pages with navigation,
-zoom and printing. Original files stay private; the server sends watermarked
-page images, not the source PDF. The viewer has no download or open-original
-controls. Browser “Save as PDF,” screenshots and saving rendered pages cannot
-be reliably prevented. Existing catalogue examples need a PDF attached before
-customers can read them.
-
-See [`STAGING_SETUP.md`](./STAGING_SETUP.md) for setup, private login settings, environment
-settings, reset instructions and administrator workflows.
-
-## Knowledge transfer
-
-See [`KT_GUIDE.md`](./KT_GUIDE.md) for the full end-user demonstration script,
-navigation map, private login instructions, reset steps and production handover notes.
-
-For the Malaysian production payment setup, see
-[`STRIPE_PAYMENT_SETUP.md`](./STRIPE_PAYMENT_SETUP.md). It covers Stripe
-Billing, price mapping, protected credentials, hosted Checkout, webhooks, the
-Customer Portal, testing and go-live.
+Official hosting instructions and service limits are linked in
+[HOSTINGER_ENV.md](HOSTINGER_ENV.md).

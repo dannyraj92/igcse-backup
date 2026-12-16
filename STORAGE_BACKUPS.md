@@ -1,10 +1,11 @@
 # Storage and backups
 
-This update prepares database storage and backups. It does not enable live
-Stripe payments or change Google settings. Password recovery is described in
-[PASSWORD_RECOVERY.md](PASSWORD_RECOVERY.md). The
-storage tests use temporary test data; the real Hostinger connection, private
-paths and recovery process still need to be checked on your hosting account.
+This production package stores records in MySQL and uploaded files in private
+durable storage. See [HOSTINGER_ENV.md](HOSTINGER_ENV.md) for all deployment
+settings and [PASSWORD_RECOVERY.md](PASSWORD_RECOVERY.md) for password recovery.
+The storage tests use temporary data; the real Hostinger connection, private
+paths, backup schedule and recovery procedure still need to be checked on
+your hosting account.
 
 ## What is stored where?
 
@@ -80,16 +81,16 @@ database connections must use verified TLS; certificate checks are never
 disabled. Keep database credentials private.
 
 `APP_DATA_DIR` must be the full server path to your chosen private folder.
-For the domain and Hostinger account previously identified in this project,
-the value is:
+For example, replace the marked parts below with the actual hosting account
+and current hostname:
 
 ```text
-/home/u329495137/domains/just-darkred-cattle-55.hostingersite.com/app-data
+/home/<hosting-user>/domains/<current-hostname>/app-data
 ```
 
-Confirm that this is still the domain being deployed. If you use another
-domain or hosting account, replace the domain/account portions with its
-actual server path.
+Confirm that the Node.js application can read and write this location and
+that the host preserves it during restart and redeployment. Symbolic links
+in private storage paths are rejected.
 
 If your settings still include `HOSTINGER_PRIVATE_DIRECTORY`, remove that old
 variable or give it the same path as `APP_DATA_DIR`.
@@ -138,17 +139,41 @@ that a new completed backup appears and check it regularly. A server backup
 alone does not protect against losing that server or hosting account; keep a
 second private copy on another computer or storage provider.
 
+Hostinger's managed Web/Cloud limits do not guarantee continuous background
+workers. Treat the configured daily interval as a schedule to verify on the
+actual plan. Monitor the age of completed backups and arrange an independent
+recovery copy if the managed app cannot meet the required schedule.
+
 Backups contain customer and payment records, password hashes and private
 materials. Store downloaded copies privately and remove old copies according
 to the same retention policy.
 
+## Confirm the hosting recovery procedure
+
+The offline commands below require a stopped application and a compatible
+Node.js command line with the same private settings. Hostinger's current
+managed Web/Cloud documentation says its app dashboard has no Stop control
+and npm commands cannot run through SSH. Confirm Node.js command-line access
+separately. Do not assume
+these commands can be run in that dashboard or SSH session.
+
+Before launch, agree and test a recovery procedure with Hostinger or use a
+separate, isolated recovery environment that can securely reach the intended
+database and private upload files. Confirm how the live process is stopped,
+how its private settings become available to the recovery tools, and how the
+database and uploads are restored together. Maintenance mode alone does not
+stop the process or release the storage lock.
+
+See the official [Hostinger service limits](https://www.hostinger.com/support/hostinger-node-js-limits-for-web-and-cloud-plans/)
+and [Node.js app controls](https://www.hostinger.com/support/how-to-deploy-a-nodejs-website-in-hostinger/).
+
 ## Make a manual backup
 
-These terminal commands run from the project folder on the server, with its
-private environment settings available.
+Run these terminal commands from the matching project folder in the confirmed
+recovery environment, with the intended private environment settings available.
 
-1. Stop the Node.js application. Website maintenance mode alone does not stop
-   the process.
+1. Confirm the Node.js application has stopped using the hosting procedure
+   established above.
 2. Run:
 
    ```bash
@@ -190,8 +215,9 @@ Use it only while the application is stopped.
    uploads back to their previous state. If it reports that rollback also
    failed, keep the application stopped and preserve all recovery folders
    for administrator recovery.
-6. Start the app in maintenance mode and review accounts, purchases, invoices
-   and a PDF before reopening it to customers.
+6. Keep public access restricted while starting and checking the restored app.
+   Review accounts, purchases, invoices, maintenance settings and a PDF before
+   reopening it to customers.
 7. Reconcile any payments, refunds and account deletions that happened after
    the backup was taken. A recovery copy can otherwise bring back records
    that were subsequently deleted or miss more recent purchases.
@@ -220,5 +246,7 @@ Check that:
 - A test restore brings back the matching invoice records and PDFs.
 - Backup and original file paths cannot be opened through a public URL.
 - Backup copies exist outside the hosting account.
+- The actual hosting plan supports the agreed stopped-app recovery procedure
+  and the required backup frequency.
 
 Stripe live keys and the final Google configuration can be supplied later.

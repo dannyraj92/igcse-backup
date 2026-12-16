@@ -107,12 +107,21 @@ entry as needed. This version does not have a separate partial-refund ledger.
 - Customers, tutors and anonymous visitors cannot access the report or CSV,
   even by editing its URL.
 - Teacher codes and accounting packages are absent from the public catalogue.
-- Data is saved in the existing private application database, alongside the
+- Data is saved in the production MySQL database, alongside the
   other site records, not in GitHub or the browser.
 - The database collections are `commissionTeachers`, `commissionPackages` and
   `commissionSales`. Teacher records remain in the existing `tutors` collection.
-- Back up the private database regularly. Deployment must preserve its path.
+- Preserve the existing MySQL database across deployments. Back up the database
+  and private uploads together using [STORAGE_BACKUPS.md](STORAGE_BACKUPS.md).
 - No new API keys, services or paid subscriptions are required for this feature.
+
+## Production setup
+
+Use Node.js 24 and the `start.js` entry file. Follow
+[README.md](README.md) and [HOSTINGER_ENV.md](HOSTINGER_ENV.md) for the required
+MySQL and administrator settings and durable `APP_DATA_DIR` outside the source
+and public hosting directories. Commission records do not require Stripe
+settings; all sales are entered manually.
 
 ## Files
 
@@ -121,9 +130,8 @@ entry as needed. This version does not have a separate partial-refund ledger.
 - `server.js`: private database initialization and owner-only accounting routes.
 - `app.js`: dashboard controls, forms and report display.
 - `styles.css`: dashboard/table styling.
-- `package.json`: includes the new module and tests in the syntax check.
+- `package.json`: includes the module and tests in the syntax check.
 - `tests/commissions.test.js`: calculations, validation, privacy, persistence,
   duplicate prevention, CSV safety and report checks.
 
-The payment files `stripe-payments.js` and `invoices.js` were not changed for this
-feature. Teacher commission is not calculated from Stripe transactions.
+Teacher commission is not calculated from Stripe transactions.

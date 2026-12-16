@@ -6,7 +6,8 @@ password to those accounts or merge accounts.
 
 ## How to use it
 
-1. Select **Forgot password?** on the customer/tutor or admin sign-in page.
+1. Select **Forgot password?** on the customer/tutor sign-in page. Administrators
+   use the same recovery page at `/#/forgot-password`.
 2. Enter the account's email address and select **Send reset link**.
 3. Open the newest password-reset email from IGCSE Library.
 4. Select **Reset password**, enter a new password twice and submit the form.
@@ -26,7 +27,7 @@ The reset token is removed from the browser address and kept only in memory
 while the form is open. If you refresh or leave the page, reopen the email link.
 An expired or used link offers **Request a new link**.
 
-## Existing email settings
+## Email settings
 
 No new environment variables or dependencies are required. Use the same private
 settings as welcome and verification emails:
@@ -46,6 +47,16 @@ is accepted only for localhost/loopback testing.
 After changing these settings, restart the website. Update `PUBLIC_BASE_URL`
 when connecting the final domain. Newly issued emails use the new address;
 emails already queued retain their original link.
+
+Until the final domain is connected, use the actual working HTTPS Hostinger
+origin in `PUBLIC_BASE_URL`. The authorized sender can remain
+`hello@igcselibrary.com`. See [HOSTINGER_ENV.md](HOSTINGER_ENV.md) for provider
+settings and [README.md](README.md) for the full launch checklist.
+
+Leave SMTP credentials blank until the mailbox is ready. The website can start
+without email settings, but password recovery returns an unavailable message
+and verification emails cannot be sent. A settings indicator checks the
+configuration format; only a delivered message proves the real mailbox works.
 
 The existing email worker sends reset emails asynchronously. If the provider
 temporarily fails, pending emails retry while their links remain valid. Never
@@ -79,21 +90,10 @@ Using disposable accounts on the hosted website:
 4. Confirm a used or expired link is rejected.
 5. Check recovery for a tutor and the administrator.
 6. Check Google-only sign-in still works normally.
+7. Restart the app and confirm queued messages are processed on the actual
+   hosting plan. Expired links must be replaced, rather than resent.
 
 Automated tests use temporary accounts, databases and a simulated email sender.
-They do not prove that the real hosting mailbox delivers messages.
-
-## Files in this change
-
-- `password-recovery.js`
-- `email-service.js`
-- `server.js`
-- `app.js`
-- `styles.css`
-- `package.json`
-- `README.md`
-- `STORAGE_BACKUPS.md`
-- `PASSWORD_RECOVERY.md`
-- `tests/password-recovery-service.test.js`
-- `tests/password-recovery-api.test.js`
-- `tests/password-recovery-ui.test.js`
+They do not prove that the real hosting mailbox delivers messages. Check real
+inbox and spam-folder delivery before opening registration or relying on admin
+password recovery.

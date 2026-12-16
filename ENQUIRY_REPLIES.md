@@ -14,11 +14,11 @@ validation fails.
 
 ## Email setup
 
-The website reuses the email service already used for tutor applications.
-No new environment variable names or npm dependencies are required.
+The website uses the same email service as tutor applications, verification and
+password recovery. Follow [HOSTINGER_ENV.md](HOSTINGER_ENV.md) for the
+authoritative provider and TLS settings.
 
-Fill these existing settings in your private `.env`, or in the hosting
-provider's private environment settings:
+Enter these existing values in Hostinger's private environment settings:
 
 | Setting | What to enter |
 |---|---|
@@ -26,11 +26,13 @@ provider's private environment settings:
 | `SMTP_PORT` | The port supplied by the provider, usually 465 or 587 |
 | `SMTP_USER` | The mailbox or SMTP login |
 | `SMTP_PASSWORD` | Its SMTP password or app password |
-| `MAIL_FROM` | The sender email address approved by that provider |
+| `MAIL_FROM` | Authorized plain sender address `hello@igcselibrary.com` |
 
-Restart the website after changing these settings. Keep the real values out
-of GitHub and shared documents. Without the settings, enquiries still save,
+Restart the website after changing these settings. Keep real values out of
+the source upload, Git and shared documents. Without the settings, enquiries still save,
 but the reply popup explains the problem and disables **Send email**.
+A configured indicator checks settings format, not provider connectivity or
+inbox delivery.
 
 The sender is **IGCSE Library** using `MAIL_FROM`. Replies go only to the saved
 enquiry contact. The reply form does not accept alternative recipients, CC or
@@ -58,10 +60,17 @@ reply. Reopening the popup starts a fresh composition.
 ## Storage and access
 
 The message, recipient, subject, admin account reference, timestamps and sending
-status are saved with the enquiry in the existing private database. Only admins
+status are saved with the enquiry in MySQL. Only admins
 can access the enquiry data or send replies. Customer and tutor accounts cannot.
 SMTP errors and credentials are not returned to the browser or logged by this
 feature.
 
 Sending a reply does not change the enquiry's New, Contacted, Matched or Closed
 status. Update that separately when appropriate.
+
+Use Node.js 24 and the `start.js` entry file for production. Preserve the
+existing MySQL database and durable private `APP_DATA_DIR` outside the source
+and public hosting directories. Deployment and launch checks are in
+[README.md](README.md) and [HOSTINGER_ENV.md](HOSTINGER_ENV.md).
+See [STORAGE_BACKUPS.md](STORAGE_BACKUPS.md) for recovery, and complete a real
+reply delivery check before relying on customer email.

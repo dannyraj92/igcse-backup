@@ -2,7 +2,6 @@ const { loadEnvFile } = require("./config");
 const { startRuntime } = require("./runtime");
 
 // This entry always starts the server, including when Hostinger imports it.
-loadEnvFile();
 let runtime;
 let interrupted = false;
 function stop() {
@@ -13,7 +12,11 @@ function stop() {
 }
 process.once("SIGTERM", stop);
 process.once("SIGINT", stop);
-void startRuntime().then(async (running) => {
+void Promise.resolve().then(() => {
+  loadEnvFile();
+  if (!process.env.NODE_ENV) process.env.NODE_ENV = "production";
+  return startRuntime();
+}).then(async (running) => {
   runtime = running;
   if (interrupted) { await runtime.shutdown(); return; }
   console.log("IGCSE Library is ready.");
@@ -21,6 +24,9 @@ void startRuntime().then(async (running) => {
   // Driver exceptions can contain credentials. Only exact application-authored
   // configuration messages select these fixed diagnostics; never log the error.
   const configurationMessages = new Map([
+    ["NODE_ENV must be production, development or test.", "Set NODE_ENV=production for the live website."],
+    ["PUBLIC_BASE_URL must be the website's HTTPS origin without a path.", "Set PUBLIC_BASE_URL to the current website's HTTPS origin, without a page path, query or fragment."],
+    ["PORT must be a whole number between 0 and 65535.", "Set PORT to the numeric port assigned by the hosting provider."],
     ["Use DATABASE_DRIVER=mysql for production.", "Set DATABASE_DRIVER=mysql for production."],
     ["Set DATABASE_DRIVER=mysql to use production storage.", "Set DATABASE_DRIVER=mysql for production."],
     ["APP_DATA_DIR and HOSTINGER_PRIVATE_DIRECTORY must name the same directory.", "Check APP_DATA_DIR and HOSTINGER_PRIVATE_DIRECTORY: both must name the same private directory."],
@@ -65,13 +71,18 @@ void startRuntime().then(async (running) => {
     configurationMessages.set(`${key} must be a whole number.`, message);
     configurationMessages.set(`${key} is outside its allowed range.`, message);
   }
-  const messages = {
-    STORAGE_CONFIGURATION: "Check DATABASE_DRIVER, APP_DATA_DIR, the MySQL settings and initial ADMIN_EMAIL/ADMIN_PASSWORD.",
-    STORAGE_IN_USE: "Private storage is already in use. See STORAGE_BACKUPS.md before clearing the lock.",
-    STORAGE_INVALID: "The database needs attention. Restore a verified backup; it was not reset.",
-    EADDRINUSE: "The assigned port is already in use.",
-  };
-  const configurationMessage = error.code === "STORAGE_CONFIGURATION" ? configurationMessages.get(error.message) : undefined;
-  console.error(`IGCSE Library could not start. ${configurationMessage || messages[error.code] || "Check the database connection and private storage permissions."}`);
+  const messages = new Map([
+    ["ENV_CONFIGURATION", "The private settings file could not be read. Check its location and file permissions."],
+    ["RUNTIME_CONFIGURATION", "Check NODE_ENV and the hosting provider's assigned PORT."],
+    ["STORAGE_CONFIGURATION", "Check DATABASE_DRIVER, APP_DATA_DIR, the MySQL settings and initial ADMIN_EMAIL/ADMIN_PASSWORD."],
+    ["STORAGE_IN_USE", "Private storage is already in use. See STORAGE_BACKUPS.md before clearing the lock."],
+    ["STORAGE_INVALID", "The database needs attention. Restore a verified backup; it was not reset."],
+    ["EADDRINUSE", "The assigned port is already in use."],
+    ["EACCES", "The assigned port or private storage cannot be opened. Check hosting permissions."],
+    ["EADDRNOTAVAIL", "Set HOST=0.0.0.0 to listen on the hosting provider's interface."],
+  ]);
+  const configurationMessage = ["ENV_CONFIGURATION", "STORAGE_CONFIGURATION", "RUNTIME_CONFIGURATION"].includes(error?.code)
+    ? configurationMessages.get(error.message) : undefined;
+  console.error(`IGCSE Library could not start. ${configurationMessage || messages.get(error?.code) || "Check the database connection and private storage permissions."}`);
   process.exitCode = 1;
 });

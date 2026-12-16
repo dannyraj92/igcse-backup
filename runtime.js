@@ -4,11 +4,22 @@ const fs = require("node:fs/promises");
 // Bind the assigned port before opening MySQL. Hostinger checks for a listener
 // early; requests receive an honest retry response until storage is ready.
 async function startRuntime(options = {}) {
-  const env = options.env || process.env;
+  // An omitted deployment mode must never create a staging JSON database.
+  // Keep a private copy so callers and other runtimes cannot change this one.
+  const env = { ...(options.env || process.env) };
+  if (!env.NODE_ENV) env.NODE_ENV = "production";
+  if (!["production", "development", "test"].includes(env.NODE_ENV)) {
+    throw Object.assign(new Error("NODE_ENV must be production, development or test."), { code: "RUNTIME_CONFIGURATION" });
+  }
+  if (!env.DATABASE_DRIVER) env.DATABASE_DRIVER = env.NODE_ENV === "production" ? "mysql" : "json";
   const root = options.root || __dirname;
   const host = env.HOST || "0.0.0.0";
-  const port = Number(env.PORT || 4173);
-  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("PORT must be a valid port number.");
+  const portText = env.PORT === undefined || env.PORT === "" ? "4173" : env.PORT;
+  if (typeof portText !== "string" || !/^\d+$/.test(portText) ||
+      !Number.isSafeInteger(Number(portText)) || Number(portText) > 65535) {
+    throw Object.assign(new Error("PORT must be a whole number between 0 and 65535."), { code: "RUNTIME_CONFIGURATION" });
+  }
+  const port = Number(portText);
   let app, storage, scheduler, release;
   let ready = false;
   let stopping = false;
@@ -58,7 +69,7 @@ async function startRuntime(options = {}) {
       });
     });
     options.onListening?.(server);
-    const driver = env.DATABASE_DRIVER || (env.NODE_ENV === "production" ? "mysql" : "json");
+    const driver = env.DATABASE_DRIVER;
     if (!["json", "mysql"].includes(driver) || (env.NODE_ENV === "production" && driver !== "mysql")) {
       throw Object.assign(new Error("Use DATABASE_DRIVER=mysql for production."), { code: "STORAGE_CONFIGURATION" });
     }
@@ -66,7 +77,7 @@ async function startRuntime(options = {}) {
     const { createAppServer, createProductionDatabase, normaliseDatabase } = require("./server");
     const { createStorageGate } = require("./storage-gate");
     const gate = createStorageGate();
-    const appOptions = { ...options.appOptions, storageGate: gate };
+    const appOptions = { ...options.appOptions, env, storageGate: gate };
     if (driver === "mysql") {
       const { readConfig, openProductionStorage } = require("./production-storage");
       const settings = readConfig(env, root);
@@ -99,9 +110,9 @@ async function startRuntime(options = {}) {
       }
     }
     app = (options.createApplication || createAppServer)(appOptions);
+    await scheduler?.start();
     app.emit("listening");
     ready = true;
-    await scheduler?.start();
     return { server, app, storage, scheduler, shutdown };
   } catch (error) {
     await shutdown().catch(() => {});

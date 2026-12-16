@@ -203,7 +203,7 @@ const state = {
   staging: {
     ready: false,
     stripeConfigured: false,
-    stripeMode: "test",
+    stripeMode: "unconfigured",
     allowStagingActivation: false,
   },
   billing: "monthly",
@@ -432,7 +432,7 @@ async function loadCatalog() {
     !Array.isArray(catalog.subjects) ||
     !catalog.homepage
   ) {
-    throw new Error("Restart the website with the functional staging server.");
+    throw new Error("The library could not be loaded. Please try again shortly.");
   }
   plans = catalog.plans;
   state.subscriptionsEnabled = catalog.subscriptionsEnabled === true;
@@ -541,8 +541,8 @@ function renderTutorDashboard() {
 
 async function refreshStagingState() {
   const status = await api("/api/status");
-  if (status.mode !== "staging") {
-    throw new Error("Restart the website with the functional staging server.");
+  if (!["production", "staging"].includes(status.mode)) {
+    throw new Error("The website is temporarily unavailable. Please try again shortly.");
   }
   if (state.user?.id !== status.user?.id) {
     resetInvoices();
@@ -567,9 +567,9 @@ async function refreshStagingState() {
   pruneIncludedCart();
   state.staging = {
     ready: true,
-    stripeConfigured: status.stripeConfigured,
-    stripeMode: status.stripeMode || "test",
-    allowStagingActivation: status.allowStagingActivation,
+    stripeConfigured: status.stripeConfigured === true,
+    stripeMode: status.stripeMode || "unconfigured",
+    allowStagingActivation: false,
   };
 }
 
@@ -875,7 +875,7 @@ function renderFooter() {
         <a href="#/policies">Policies and terms</a>
       </div>
     </div>
-    <div class="footer-bottom">© 2026 IGCSE Library. Functional staging environment.</div>
+    <div class="footer-bottom">© ${new Date().getFullYear()} IGCSE Library. All rights reserved.</div>
   `;
 }
 
@@ -1360,7 +1360,8 @@ function renderCart() {
   const checking = state.cartReviewStatus === "loading" || state.cartReviewStatus === "idle" ||
     state.user?.role === "customer" && (!state.plansReady || state.plansLoading);
   const locked = state.chapterLoading || Boolean(pending);
-  const blocked = !rows.length || changed || unavailable || checking || locked || state.cartReviewStatus !== "ready";
+  const paymentsAvailable = state.staging.stripeConfigured;
+  const blocked = !paymentsAvailable || !rows.length || changed || unavailable || checking || locked || state.cartReviewStatus !== "ready";
   return `<div class="page-shell cart-page">
     <header class="page-header"><h1 id="cart-title" tabindex="-1">Your cart</h1><p>Choose what you need. One payment, no recurring charge.</p></header>
     <section class="section cart-section" style="padding-top:24px">
@@ -1385,8 +1386,8 @@ function renderCart() {
         <p class="secure-note">One-time payment in Malaysian Ringgit. Each material is listed separately at checkout and on your invoice.</p>
         ${unavailable ? '<p class="cart-price-change" role="alert">Remove unavailable materials before checking out. Their prices are excluded from the total.</p>' : ""}
         ${changed ? `<div class="cart-price-review" role="alert"><p>Some prices have changed. Review the updated prices above before accepting.</p><button class="button secondary" type="button" data-action="accept-cart-prices" ${checking || locked ? "disabled" : ""}>Accept updated prices</button></div>` : ""}
-        <button class="button cart-checkout" type="button" data-action="buy-chapters" ${blocked ? "disabled" : ""}>${checking ? "Checking prices and access…" : state.chapterLoading ? "Please wait…" : state.user ? `Checkout · ${invoiceMoney(total, "myr")}` : "Sign in to checkout"}</button>
-        <p class="secure-note">${checking ? "Checking the latest prices before you pay." : "Secure payment through Stripe. Paid materials appear in My Library after payment confirmation."}${state.staging.stripeMode !== "live" ? " Stripe sandbox: no real money is charged." : ""}</p>
+        <button class="button cart-checkout" type="button" data-action="buy-chapters" ${blocked ? "disabled" : ""}>${!paymentsAvailable ? "Payments unavailable" : checking ? "Checking prices and access…" : state.chapterLoading ? "Please wait…" : state.user ? `Checkout · ${invoiceMoney(total, "myr")}` : "Sign in to checkout"}</button>
+        <p class="secure-note">${!paymentsAvailable ? "Payments are not available yet. Your cart is saved; please try again later." : checking ? "Checking the latest prices before you pay." : "Secure payment through Stripe. Paid materials appear in My Library after payment confirmation."}${paymentsAvailable && state.staging.stripeMode === "test" ? " Stripe sandbox: no real money is charged." : ""}</p>
       </aside></div>` : `<div class="empty-state"><h2>Your cart is empty</h2><p>${pending ? "You can continue your existing checkout above." : "Add individual materials while browsing. Purchased materials are available in My Library."}</p><a class="button" href="#/chapters">Browse materials</a></div>`}
     </section></div>`;
 }
@@ -1432,7 +1433,7 @@ function renderChapterBrowser(items) {
       <div class="chapter-cart"><p><strong>${chosen.length} ${chosen.length === 1 ? "material" : "materials"} in cart</strong><span>${invoiceMoney(total, "myr")}</span></p>
         ${chosen.length ? '<p class="secure-note">Your cart includes materials added under other years, subjects and filters. Review all items and current prices before paying.</p>' : ""}
         <a class="button" href="#/cart">View cart${chosen.length ? ` · ${chosen.length}` : ""}</a>
-        <p class="secure-note">Read online and print for personal use. Original PDF downloads are not provided.${state.staging.stripeMode !== "live" ? " Stripe sandbox: no real money is charged." : ""}</p>
+        <p class="secure-note">Read online and print for personal use. Original PDF downloads are not provided.${state.staging.stripeConfigured && state.staging.stripeMode === "test" ? " Stripe sandbox: no real money is charged." : ""}</p>
       </div>
     </div>
   </section>`;
@@ -1492,6 +1493,10 @@ async function startChapterCheckout(resume = false) {
   if (state.user.emailVerificationRequired) {
     go("verify-email");
     showToast("Verify your email before paying. Your cart is saved.");
+    return;
+  }
+  if (!state.staging.stripeConfigured) {
+    showToast("Payments are not available yet. Your cart is saved; please try again later.");
     return;
   }
   const userId = state.user.id;
@@ -2185,7 +2190,7 @@ function renderCheckout(params) {
   if (!plan || !["monthly", "annual"].includes(billing)) {
     return `<div class="page-shell"><section class="section"><h1>Choose an available plan</h1><a class="button" href="#/pricing">View plans</a></section></div>`;
   }
-  const testMode = state.staging.stripeMode !== "live";
+  const testMode = state.staging.stripeConfigured && state.staging.stripeMode === "test";
   const price = billing === "annual" ? plan.annual : plan.monthly;
   if (!state.user || state.user.role !== "customer") {
     localStorage.setItem("igcse-pending-plan", plan.id);
@@ -2209,22 +2214,22 @@ function renderCheckout(params) {
       <section class="section" style="padding-top:24px">
         <div class="checkout-layout">
           <form class="form-card" id="checkout-form" data-plan="${plan.id}" data-billing="${billing}">
-            <span class="staging-badge">${state.staging.stripeConfigured ? testMode ? "Stripe sandbox" : "Secure Stripe checkout" : "Stripe setup needed"}</span>
+            <span class="staging-badge">${state.staging.stripeConfigured ? testMode ? "Stripe sandbox" : "Secure Stripe checkout" : "Payments unavailable"}</span>
             <h2 style="font-size:2rem">Start subscription</h2>
             <p>${
               state.staging.stripeConfigured
                 ? "Continue to Stripe's hosted checkout. Enter card details only on Stripe."
-                : state.staging.allowStagingActivation ? "This is a no-payment demo, not a Stripe payment." : "Add the Stripe sandbox keys and webhook secret to the private .env file, then restart the website."
+                : "Payments are not available yet. Please try again later."
             }</p>
             <div class="note-card checkout-note">
               <strong>${escapeHtml(state.user.name)}</strong>
               <p>${escapeHtml(state.user.email)}</p>
-              <p>${testMode ? "Sandbox testing takes no real payment. Access opens only after Stripe confirms payment to the server." : "This is a recurring subscription. Stripe securely handles the payment."}</p>
+              <p>${!state.staging.stripeConfigured ? "Your subscription starts only after payment is confirmed." : testMode ? "Sandbox testing takes no real payment. Access opens only after Stripe confirms payment to the server." : "This is a recurring subscription. Stripe securely handles the payment."}</p>
             </div>
-            <button class="button" type="submit" ${!state.staging.stripeConfigured && !state.staging.allowStagingActivation ? "disabled" : ""}>${
+            <button class="button" type="submit" ${!state.staging.stripeConfigured ? "disabled" : ""}>${
               state.staging.stripeConfigured
                 ? `${testMode ? "Test Stripe checkout" : "Continue to Stripe"} · RM${price.toLocaleString()}`
-                : state.staging.allowStagingActivation ? `Activate no-payment demo · RM${price.toLocaleString()}` : "Test Stripe checkout — setup needed"
+                : "Payments unavailable"
             }</button>
             ${testMode ? `<p class="secure-note">On Stripe's test page, use <code>4242 4242 4242 4242</code>, a future expiry date and any 3-digit CVC. Never use a real card for testing.</p>` : ""}
           </form>
@@ -2711,9 +2716,9 @@ function renderAdmin() {
     return `
       <div class="auth-wrap">
         <section class="auth-card admin-auth-card">
-          <span class="staging-badge">Protected staging area</span>
+          <span class="staging-badge">Administrator access</span>
           <h1>Admin sign-in</h1>
-          <p>Use the staging administrator account to manage live staging data.</p>
+          <p>Sign in to manage your website, learning materials and accounts.</p>
           <form id="admin-auth-form">
             <div class="field">
               <label for="admin-email">Administrator email</label>
@@ -2724,9 +2729,8 @@ function renderAdmin() {
               <input class="input" id="admin-password" name="password" type="password" autocomplete="current-password" required />
             </div>
             <button class="button" type="submit">Open Admin Dashboard</button>
-            <a class="password-recovery-link" href="#/forgot-password">Forgot password?</a>
           </form>
-          <p class="auth-note">After signing in, select your name → Change password before sharing the site.</p>
+          <p class="auth-note">Keep your administrator credentials private.</p>
         </section>
       </div>
     `;
@@ -2748,7 +2752,7 @@ function renderAdmin() {
     setTimeout(() => loadAdminData(), 0);
     return `
       <div class="page-shell">
-        <section class="section"><div class="loading-panel">Loading staging records…</div></section>
+        <section class="section"><div class="loading-panel">Loading website records…</div></section>
       </div>
     `;
   }
@@ -2763,7 +2767,7 @@ function renderAdmin() {
       <header class="page-header">
         <div class="admin-heading">
           <div>
-            <span class="staging-badge">Functional staging</span>
+            <span class="staging-badge">Website management</span>
             <h1>Admin Dashboard</h1>
             <p>Edit your website under Website Pages. Manage materials, accounts and sales in the other sections.</p>
           </div>
@@ -3307,7 +3311,7 @@ function renderAdminSection(section) {
     const content = state.homepageDraft || data.homepage;
     return `
       <div class="dashboard-card">
-        <div class="section-heading"><div><h2>Homepage text</h2><p>Saved changes appear on this staging website.</p></div></div>
+        <div class="section-heading"><div><h2>Homepage text</h2><p>Saved changes appear on your website.</p></div></div>
         <form id="admin-homepage-form">
           <div class="form-grid">
             <div class="field full"><label for="homepage-headline">Main headline</label><input class="input" id="homepage-headline" name="headline" maxlength="140" value="${escapeHtml(content.headline)}" required /></div>
@@ -3380,7 +3384,7 @@ function renderAdminSection(section) {
     <div class="dashboard-card">
       <h2 style="font-size:2rem">Recent activity</h2>
       <div class="library-list">
-        ${data.activity.length ? data.activity.map((item) => `<div class="library-item"><span class="file-icon">${activityIcon(item.type)}</span><div><strong>${escapeHtml(item.message)}</strong><p>${escapeHtml(item.detail || "Staging update")}</p></div><span>${formatDate(item.createdAt)}</span></div>`).join("") : '<div class="empty-state"><p>No activity has been recorded yet.</p></div>'}
+        ${data.activity.length ? data.activity.map((item) => `<div class="library-item"><span class="file-icon">${activityIcon(item.type)}</span><div><strong>${escapeHtml(item.message)}</strong><p>${escapeHtml(item.detail || "Website update")}</p></div><span>${formatDate(item.createdAt)}</span></div>`).join("") : '<div class="empty-state"><p>No activity has been recorded yet.</p></div>'}
       </div>
     </div>
   `;
@@ -4737,7 +4741,7 @@ document.addEventListener("click", async (event) => {
     resetCommissionReport();
     state.adminData = null;
     await Promise.all([loadAdminData(true), loadCatalog()]);
-    showToast("Staging data refreshed.");
+    showToast("Website data refreshed.");
   }
   if (action === "add-plan") openPlanEditor();
   if (action === "edit-plan") openPlanEditor(target.dataset.plan);
@@ -5179,25 +5183,15 @@ document.addEventListener("submit", async (event) => {
         planId: event.target.dataset.plan,
         billing: event.target.dataset.billing,
       };
-      if (state.staging.stripeConfigured) {
-        const result = await api("/api/payments/create-checkout-session", {
-          method: "POST",
-          body: JSON.stringify(payload),
-        });
-        location.href = result.url;
-        return;
+      if (!state.staging.stripeConfigured) {
+        throw new Error("Payments are not available yet. Please try again later.");
       }
-      if (!state.staging.allowStagingActivation) {
-        throw new Error("Stripe test mode is not configured and local staging activation is disabled.");
-      }
-      const result = await api("/api/staging/activate-subscription", {
+      const result = await api("/api/payments/create-checkout-session", {
         method: "POST",
         body: JSON.stringify(payload),
       });
-      state.subscription = result.subscription;
-      localStorage.removeItem("igcse-pending-plan");
-      localStorage.removeItem("igcse-pending-billing");
-      go("success");
+      location.href = result.url;
+      return;
     }
     if (formId === "tutor-request-form") {
       const form = new FormData(event.target);
@@ -5611,7 +5605,7 @@ async function bootstrap() {
   try {
     await refreshStagingState();
   } catch (error) {
-    main.innerHTML = `<div class="page-shell"><section class="section"><div class="empty-state"><h1 style="margin-right:auto;margin-left:auto;font-size:3rem">Staging server unavailable</h1><p>${escapeHtml(error.message)}</p><button class="button" type="button" data-action="retry-server">Try again</button></div></section></div>`;
+    main.innerHTML = `<div class="page-shell"><section class="section"><div class="empty-state"><h1 style="margin-right:auto;margin-left:auto;font-size:3rem">Website temporarily unavailable</h1><p>${escapeHtml(error.message)}</p><button class="button" type="button" data-action="retry-server">Try again</button></div></section></div>`;
     return;
   }
   if (!location.hash) location.hash = "#/home";

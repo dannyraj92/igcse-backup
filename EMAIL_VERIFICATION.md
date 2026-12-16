@@ -56,25 +56,25 @@ This feature uses the existing settings:
 | `MAIL_FROM` | The authorised sender address |
 | `PUBLIC_BASE_URL` | The website address used in verification links |
 
-The intended sender is **IGCSE Library &lt;hello@igcselibrary.com&gt;**.
-Configure `MAIL_FROM` privately and make sure your email provider allows that
-address to send mail.
+Set `MAIL_FROM` to the authorized plain address `hello@igcselibrary.com`; do not
+include a display name in that setting. Follow
+[HOSTINGER_ENV.md](HOSTINGER_ENV.md) for the mailbox provider, TLS settings and
+sender-domain authentication. Enter real values in Hostinger's private
+environment settings and restart the application.
 
-The current temporary website address is:
-
-```text
-PUBLIC_BASE_URL=https://just-darkred-cattle-55.hostingersite.com
-```
-
-Use the website origin only, without a page path, query or `#` fragment. Hosted
-links require HTTPS. Local testing also supports HTTP on a loopback address.
-No new environment variables or dependencies are needed. Keep credentials in
-the host's private environment settings or your local `.env`, then restart
-the app. Do not upload credentials to GitHub.
+Set `PUBLIC_BASE_URL` to the actual working HTTPS Hostinger origin until the
+final domain is connected. Use the origin only, without a page path, query or
+`#` fragment. Local HTTP is supported only for loopback testing. Do not copy a
+temporary address from an old guide or upload credentials with the source.
 
 When moving to the final domain, update `PUBLIC_BASE_URL` before sending new
 emails. Already queued emails keep the address and template saved when they
 were created. A customer can request a fresh email after the address changes.
+
+Password recovery uses the same SMTP settings and website origin, with a
+separate 30-minute reset link. A password reset revokes existing sessions and
+does not verify an email or sign the account in. Follow
+[PASSWORD_RECOVERY.md](PASSWORD_RECOVERY.md) for its account rules and checks.
 
 ## Edit the template
 
@@ -138,8 +138,9 @@ hour.
 
 ## Where the settings and links are stored
 
-The saved template is stored as `signupEmailTemplate` in the existing private
-database and is available only to admins.
+The saved template is stored as `signupEmailTemplate` in MySQL and is available
+only to admins. Verification records and pending emails use the same production
+database.
 
 The account stores a secure hash of its verification token and the expiry time.
 The pending email temporarily contains the working link in the private email
@@ -168,8 +169,9 @@ Run `npm test` and `npm run build` under Node.js 24 before deploying.
 Automated email tests use a fake sender and send no real emails. They do not
 prove inbox delivery. Complete a real mailbox test before relying on delivery.
 
-Deploy the complete updated project, including `email-verification.js` and
-`signup-email.js`, with its other changed source files and existing assets.
-These modules are not a standalone website. Preserve the private database,
-uploads and environment settings. The `igcse-updates` folder is refreshed only
-when requested.
+Deploy the complete production package with Node.js 24 and `start.js`, following
+[README.md](README.md) and [HOSTINGER_ENV.md](HOSTINGER_ENV.md).
+Preserve the existing MySQL database, private `APP_DATA_DIR` outside the source
+and public hosting directories, and environment settings. Verify email-worker
+processing on the actual host after restart; automated tests do not establish
+background-worker availability.

@@ -32,7 +32,7 @@ function createStripePayments(env = process.env, injectedClient) {
   const settings = paymentSettings(env);
   let sdk = injectedClient;
   function client() {
-    if (!settings.configured) throw fail("Add your Stripe sandbox keys and webhook secret to the private .env file, then restart the server.", 503);
+    if (!settings.configured) throw fail("Payments are unavailable. Ask the administrator to check the private Stripe settings.", 503);
     sdk ||= new Stripe(env.STRIPE_SECRET_KEY, { maxNetworkRetries: 2, timeout: 20000 });
     return sdk;
   }
@@ -41,7 +41,7 @@ function createStripePayments(env = process.env, injectedClient) {
     catch (error) {
       if (error.safePaymentError) throw error;
       // SDK errors can include request/customer data. Never return or log them.
-      throw fail("Stripe could not complete this request. Check the sandbox settings and try again.", 502);
+      throw fail("Stripe could not complete this request. Please try again or contact the library.", 502);
     }
   }
   function baseUrl() {
