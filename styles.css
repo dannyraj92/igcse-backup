@@ -1167,6 +1167,15 @@ p {
   gap: 18px;
 }
 
+.auth-card #auth-form + p {
+  margin: 18px 0 0;
+  text-align: center;
+}
+
+.auth-card #auth-form + p a {
+  display: inline-block;
+}
+
 .google-signin-root {
   width: 100%;
   max-width: 400px;
