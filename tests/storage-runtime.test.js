@@ -70,6 +70,55 @@ test("fresh production accounts contain only the configured administrator and no
   assert.throws(() => createProductionDatabase({ ...credentials, ADMIN_PASSWORD: "short" }), /ADMIN_PASSWORD/);
 });
 
+test("an unspecified deployment mode defaults to production MySQL and reaches the application", async (context) => {
+  const f = await fixture(context);
+  const env = { ...f.env };
+  delete env.NODE_ENV;
+  delete env.DATABASE_DRIVER;
+  let applicationEnv;
+  const running = await startRuntime({
+    ...f.options, env,
+    appOptions: { ...f.options.appOptions, env: { NODE_ENV: "development" } },
+    createApplication(options) {
+      applicationEnv = options.env;
+      return require("../server").createAppServer(options);
+    },
+  });
+  f.cleanup(() => running.shutdown());
+  assert.equal(applicationEnv.NODE_ENV, "production");
+  assert.equal(applicationEnv.DATABASE_DRIVER, "mysql");
+  assert.equal(applicationEnv.ADMIN_EMAIL, credentials.ADMIN_EMAIL);
+  assert.notEqual(applicationEnv, env);
+  assert.equal(env.NODE_ENV, undefined);
+  assert.equal(env.DATABASE_DRIVER, undefined);
+  assert.equal((await fetch(baseOf(running.server) + "/api/status")).status, 200);
+  await running.shutdown();
+  await assert.rejects(startRuntime({
+    ...f.options, env: { ...env, DATABASE_DRIVER: "json" },
+  }), { code: "STORAGE_CONFIGURATION" });
+});
+
+test("invalid port text and misspelled deployment modes fail before listening", async (context) => {
+  const f = await fixture(context);
+  for (const port of [" ", "4173.0", "1e3", "0x1050", "-1", "65536", "NaN", 4173, null]) {
+    await assert.rejects(startRuntime({
+      ...f.options, env: { ...f.env, PORT: port },
+      onListening() { assert.fail("Invalid settings must not open a listener"); },
+      openStorage() { assert.fail("Invalid settings must not open storage"); },
+    }), {
+      code: "RUNTIME_CONFIGURATION",
+      message: "PORT must be a whole number between 0 and 65535.",
+    });
+  }
+  await assert.rejects(startRuntime({
+    ...f.options, env: { ...f.env, NODE_ENV: "prod" },
+  }), {
+    code: "RUNTIME_CONFIGURATION",
+    message: "NODE_ENV must be production, development or test.",
+  });
+  assert.equal(await fs.stat(f.env.APP_DATA_DIR).catch(() => null), null);
+});
+
 test("Hostinger listens during slow database startup and serves the app only when storage is ready", async (context) => {
   const f = await fixture(context);
   let unlock, resolveListening;
@@ -89,6 +138,51 @@ test("Hostinger listens during slow database startup and serves the app only whe
   f.cleanup(() => running.shutdown());
   assert.equal((await fetch(baseOf(server) + "/api/status")).status, 200);
   await running.shutdown();
+  assert.equal(f.closed(), 1);
+  assert.equal(await fs.stat(path.join(f.env.APP_DATA_DIR, ".app.lock")).catch(() => null), null);
+});
+
+test("startup remains unavailable until the backup scheduler has started", async (context) => {
+  const f = await fixture(context);
+  let unlock, resolveListening, resolveSchedulerStarted;
+  const wait = new Promise((resolve) => { unlock = resolve; });
+  const listening = new Promise((resolve) => { resolveListening = resolve; });
+  const schedulerStarted = new Promise((resolve) => { resolveSchedulerStarted = resolve; });
+  const pending = startRuntime({
+    ...f.options, onListening: resolveListening,
+    createScheduler() {
+      return {
+        async start() { resolveSchedulerStarted(); await wait; },
+        async stop() {},
+      };
+    },
+  });
+  const server = await listening;
+  await schedulerStarted;
+  const waiting = await fetch(baseOf(server) + "/api/status");
+  assert.equal(waiting.status, 503);
+  assert.equal((await waiting.json()).code, "STARTING");
+  unlock();
+  const running = await pending;
+  f.cleanup(() => running.shutdown());
+  assert.equal((await fetch(baseOf(server) + "/api/status")).status, 200);
+});
+
+test("failed backup startup closes storage and the listener before reporting readiness", async (context) => {
+  const f = await fixture(context);
+  let listener;
+  let stopped = false;
+  await assert.rejects(startRuntime({
+    ...f.options, onListening: (server) => { listener = server; },
+    createScheduler() {
+      return {
+        async start() { throw new Error("Disposable backup failure"); },
+        async stop() { stopped = true; },
+      };
+    },
+  }), /Disposable backup failure/);
+  assert.equal(listener.listening, false);
+  assert.equal(stopped, true);
   assert.equal(f.closed(), 1);
   assert.equal(await fs.stat(path.join(f.env.APP_DATA_DIR, ".app.lock")).catch(() => null), null);
 });

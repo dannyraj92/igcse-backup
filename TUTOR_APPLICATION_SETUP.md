@@ -3,10 +3,10 @@
 ## What is ready
 
 Open **Online Tuition → Be a tutor**, or use the **Be a tutor** footer link.
-The local address is:
+On the deployed website, the page path is:
 
 ```text
-http://127.0.0.1:4173/#/be-a-tutor
+/#/be-a-tutor
 ```
 
 Applicants do not need an account. The form collects:
@@ -48,13 +48,10 @@ send an OTP or confirm that a mailbox or phone number is active.
 
 ## Where applications go
 
-This website is a custom Node.js app, not WordPress. It does not have WordPress
-Custom Post Types. The submitted fields map to the existing private `tutors`
-records in:
-
-```text
-/Users/daniel.raj/igcse-library/data/staging-db.json
-```
+The submitted fields are saved as private `tutors` records in the production
+MySQL database. Production does not use a JSON database in the source folder.
+Use [README.md](README.md) and [HOSTINGER_ENV.md](HOSTINGER_ENV.md) for the
+Node.js 24 runtime, `start.js` entry file and required database settings.
 
 | Form field | Private tutor record |
 |---|---|
@@ -90,28 +87,34 @@ Declined or pending applicants cannot be given a tutor login through this flow.
 
 The owner can edit qualifications, experience, year groups and contact details
 in the private tutor editor. Editing details preserves the uploaded files.
+To publish an approved tutor's teaching details and optional photo, use
+**Website Pages → Online Tuition → Edit profile**, select
+**Show profile on tuition pages**, and save. Contact details and CVs remain
+private.
 
 ## Where the files are stored
 
-Default private folder:
+The production runtime creates this private folder beneath the configured,
+durable `APP_DATA_DIR`:
 
 ```text
-/Users/daniel.raj/igcse-library/storage/tutor-applications
+APP_DATA_DIR/uploads/tutor-applications
 ```
 
 Files use random names, not the applicant's name. Photos are converted to PNG
 and resized to a maximum of 1200 pixels per side. The uploaded CV is retained.
 File permissions are private to the server's operating-system user.
 
-Only a signed-in owner can use the protected photo and CV routes. Customers,
+Only a signed-in admin can use the protected application photo and CV routes. Customers,
 tutors and anonymous visitors cannot access them. CV download is allowed for
-the owner to review applications; it does not change the print-only rules for
-customer learning materials.
+the owner to review applications; it does not change customer learning-material
+viewing and printing rules.
 
-`TUTOR_APPLICATION_STORAGE_PATH` can select another private folder. Leave it
-blank for the default. If `STAGING_STORAGE_PATH` changes, the default application
-folder sits beside that material-storage folder. Keep both outside your host's
-public web folder. Back up application files with the private database.
+Keep `APP_DATA_DIR` outside the source checkout, public hosting folders and
+deployment replacement directories. Do not configure legacy per-feature
+storage overrides in production; the runtime supplies the upload paths.
+Preserve the existing MySQL database and uploads across deployments and back
+them up together using [STORAGE_BACKUPS.md](STORAGE_BACKUPS.md).
 
 File validation is not an antivirus scan. Before public launch, arrange malware
 scanning for applicant documents, review the privacy/retention policy, and add
@@ -122,17 +125,11 @@ limit so it does not group every visitor under one IP.
 
 ## Connect application emails
 
-Email sending is implemented, but is not connected on this Mac: the email
-credentials are blank. Applications still save and both emails remain queued.
-There is no charge or paid email service configured by this change.
-
-Ask your email provider for the SMTP settings for the mailbox you want the
-website to send from. SMTP means the connection the website uses to send email.
-Enter the values privately in:
-
-```text
-/Users/daniel.raj/igcse-library/.env
-```
+Applications can save while email sending is unavailable. Check their email
+statuses in the dashboard rather than assuming a message was delivered.
+Follow [HOSTINGER_ENV.md](HOSTINGER_ENV.md) for the sender mailbox, TLS settings
+and domain authentication. Enter the values privately in Hostinger's
+environment settings:
 
 | Setting | What to enter |
 |---|---|
@@ -140,9 +137,9 @@ Enter the values privately in:
 | `SMTP_PORT` | The provider's port, normally 465 or 587 |
 | `SMTP_USER` | The sending mailbox's sign-in username |
 | `SMTP_PASSWORD` | Mailbox password or the provider's app password |
-| `MAIL_FROM` | The authorized sending email address, without a display name |
+| `MAIL_FROM` | Authorized plain sender address `hello@igcselibrary.com` |
 | `TUTOR_APPLICATION_ADMIN_EMAIL` | Owner notification address; blank uses the owner account's email |
-| `PUBLIC_BASE_URL` | The website address, so the owner email links to the correct site |
+| `PUBLIC_BASE_URL` | Current working HTTPS website origin used for dashboard links |
 
 Do not enter your Stripe key or website-login password as the email password.
 Do not put these values in `app.js`, documentation, screenshots or a public
@@ -158,11 +155,14 @@ automatically while the server runs. A new application queues:
 Emails use encrypted SMTP: port 465 uses TLS directly; other ports require a
 TLS upgrade before login. Use the settings supplied by your provider. Configure
 the provider's sender-domain authentication records before live use.
+Use the current working HTTPS Hostinger origin until the final domain is
+connected; update `PUBLIC_BASE_URL` and restart when the origin changes.
+Already queued emails can retain their previous links.
 
 ## Check that emails work
 
-1. Use a separate staging copy and test mailboxes you control.
-2. Connect that copy's email settings.
+1. Use an isolated test site with disposable data and test mailboxes you control.
+2. Configure that site's email settings using [HOSTINGER_ENV.md](HOSTINGER_ENV.md).
 3. Submit one application with a test CV. A profile photo is optional.
 4. Check the owner mailbox and applicant mailbox, including spam.
 5. Open **Tutor applications → View application** to check both email statuses.
@@ -174,9 +174,12 @@ acceptance, a later retry can still produce a duplicate email; SMTP cannot
 guarantee exactly-once delivery.
 
 Queued emails persist in the private database. Failed messages are retried with
-increasing delays, up to once per day, while the server runs. Missing credentials
+increasing delays while the server runs. Missing credentials
 do not discard applications. Pending entries and document files currently remain
 until a retention/deletion workflow is implemented.
+Verify queue processing after restart on the actual hosting plan. Managed
+hosting does not guarantee a continuously running background worker; see
+[README.md](README.md) for the launch checks.
 
 The automated tests use disposable data and fake email transports. They do not
 send real emails or add test applicants to your normal website database.
@@ -190,18 +193,16 @@ send real emails or add test applicants to your normal website database.
 - `email-service.js`: SMTP sending and persistent email queue
 - `tests/tutor-applications.test.js`: submission, privacy, approval and email tests
 
-Run:
+For a local checkout with Node.js 24, run:
 
 ```bash
 npm ci
-npm run check
+npm run build
 npm test
 ```
 
-The new dependencies are Nodemailer for SMTP and a direct canvas dependency for
-photo validation. No WordPress plugin is needed for this app.
-
-The dependency lock file currently points to the npm registry configured on
-this Mac. Before installing on an external host, have the deployer confirm the
-host can reach that registry or prepare a verified, compatible public-registry
-lock file. Do not copy private registry credentials into the website files.
+Deploy the complete production package, not these feature files alone.
+Hostinger's entry file is `start.js`; the build checks syntax and creates no
+static output directory. The committed lockfile and `.npmrc` use the public npm
+registry. Hostinger installs dependencies from the package; keep real settings,
+local dependencies and private uploads out of the source upload.

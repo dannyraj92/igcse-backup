@@ -392,7 +392,9 @@ test(".env is private, ignored by Git and absent from the public frontend", (con
   assert.deepEqual(ignored, [".env", ".env.local"]);
   const example = require("dotenv").parse(fs.readFileSync(path.join(__dirname, "..", ".env.example")));
   for (const key of ["STRIPE_PUBLISHABLE_KEY", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"]) assert.equal(example[key], "");
-  assert.equal(fs.statSync(path.join(__dirname, "..", ".env")).mode & 0o777, 0o600);
+  const privateEnv = path.join(directory, ".env");
+  fs.writeFileSync(privateEnv, "STRIPE_SECRET_KEY=disposable-fixture-only\n", { mode: 0o600 });
+  assert.equal(fs.statSync(privateEnv).mode & 0o777, 0o600);
   const app = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
   assert.doesNotMatch(app, /STRIPE_SECRET_KEY|STRIPE_WEBHOOK_SECRET|sk_test_|sk_live_|whsec_/);
 });

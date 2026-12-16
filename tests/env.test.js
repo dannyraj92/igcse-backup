@@ -42,6 +42,15 @@ test("private settings load quotes and equals signs without overriding host sett
   assert.doesNotThrow(() => loadEnvFile(path.join(temporaryRoot, "missing.env")));
 });
 
+test("private settings read failures expose only a fixed configuration error", (context) => {
+  const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), "igcse-env-unreadable-"));
+  context.after(() => fs.rmSync(temporaryRoot, { recursive: true, force: true }));
+  assert.throws(() => loadEnvFile(temporaryRoot), {
+    code: "ENV_CONFIGURATION",
+    message: "The private settings file could not be read.",
+  });
+});
+
 test("new accounts require private seed settings and existing accounts stay unchanged", (context) => {
   const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), "igcse-env-accounts-"));
   context.after(() => fs.rmSync(temporaryRoot, { recursive: true, force: true }));

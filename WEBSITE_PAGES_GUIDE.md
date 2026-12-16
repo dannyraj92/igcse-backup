@@ -30,9 +30,11 @@ Draft text stays in the current admin session when you switch page tabs.
 Refreshes, sign-out or closing the tab discard unsaved drafts.
 Adding or removing a draft section has no public effect until **Save page**.
 
-The initial content matches the existing pages. Replace the policy placeholders
-with your business's approved wording before launch. Contact FAQs are editable
-content: review their answers if you later change your sales or subscription model.
+New production databases receive editable default content. Existing saved
+pages keep their wording. Review the contact address, business details,
+privacy/retention and payment/refund policies before launch; default page text
+does not complete that business review. Review the contact FAQs whenever the
+sales or subscription model changes.
 
 ## Existing editors
 
@@ -50,6 +52,8 @@ content: review their answers if you later change your sales or subscription mod
   testing do not save. Switching tabs preserves unsaved drafts.
   See [MAINTENANCE_GUIDE.md](MAINTENANCE_GUIDE.md) and
   [EMAIL_VERIFICATION.md](EMAIL_VERIFICATION.md).
+  Password-reset emails use a separate recovery flow; this editor does not
+  change their wording. See [PASSWORD_RECOVERY.md](PASSWORD_RECOVERY.md).
 
 ## Business tools
 
@@ -57,21 +61,23 @@ Materials and PDF uploads, pricing and sales settings, customer accounts, tutor
 applications and login accounts, enquiries and commission reports remain in
 their own dashboard sections.
 
-Changing an information page does not change prices, customer access, payments,
-PDF files or policy acceptance records. This editor publishes page text only.
+Changing an information page does not change prices, customer access, payments
+or PDF files. This editor publishes page text only; it does not collect
+customers' policy acceptance.
 
 ## Storage and deployment
 
-The three information pages are saved as `websitePages` in the existing private
-database. Installing the update adds defaults once without replacing existing
-records. Saved pages survive restarts and redeployments when the database path
-uses persistent private storage.
+The three information pages are saved as `websitePages` in MySQL.
+Defaults are added without replacing existing saved pages. Preserve the
+existing MySQL database and private `APP_DATA_DIR` across restarts and
+redeployments.
 
 The welcome email template is saved separately as `signupEmailTemplate` in the
-same private database. SMTP settings and `PUBLIC_BASE_URL` stay in private
-environment settings. No new `.env` keys or dependencies are needed.
+same database. SMTP settings and `PUBLIC_BASE_URL` stay in Hostinger's private
+environment settings.
 
-Deploy the complete updated source, including `website-pages.js`,
-`email-verification.js` and `signup-email.js`, alongside the existing server and
-assets. Final implementation and mailbox checks remain required before
-deployment. The update folder is refreshed only when requested.
+Deploy the complete production package with Node.js 24 and `start.js`, following
+[README.md](README.md) and [HOSTINGER_ENV.md](HOSTINGER_ENV.md). Keep private
+uploads outside the source and public hosting directories. Use
+[STORAGE_BACKUPS.md](STORAGE_BACKUPS.md) for recovery and complete the real
+mailbox checks before relying on verification or password recovery.

@@ -10,7 +10,7 @@ const configurationFallback = "Check DATABASE_DRIVER, APP_DATA_DIR, the MySQL se
 const fallback = "Check the database connection and private storage permissions.";
 const privateSentinel = "PRIVATE_PASSWORD_SQL_AND_CUSTOMER_FIXTURE";
 
-async function runStartup({ error, pending = false } = {}) {
+async function runStartup({ error, pending = false, loadingError, env = {} } = {}) {
   const events = [];
   const logs = [];
   const errors = [];
@@ -18,11 +18,17 @@ async function runStartup({ error, pending = false } = {}) {
   let resolveRuntime;
   const running = { async shutdown() { events.push("shutdown"); } };
   const fakeProcess = {
+    env: { ...env },
     once(signal, callback) { signals.set(signal, callback); },
   };
   vm.runInNewContext(source, {
     require(name) {
-      if (name === "./config") return { loadEnvFile() { events.push("load-env"); } };
+      if (name === "./config") return {
+        loadEnvFile() {
+          events.push("load-env");
+          if (loadingError) throw loadingError;
+        },
+      };
       if (name === "./runtime") return {
         startRuntime() {
           events.push("start-runtime");
@@ -159,6 +165,53 @@ test("existing non-configuration failure diagnostics and failure status are pres
     const startup = await runStartup({ error: Object.assign(new Error(privateSentinel), { code }) });
     assert.deepEqual(startup.errors, [prefix + diagnostic]);
     assert.equal(startup.process.exitCode, 1);
+  }
+});
+
+test("runtime setting diagnostics and private file failures never expose supplied values", async () => {
+  for (const [message, diagnostic] of [
+    ["NODE_ENV must be production, development or test.", "Set NODE_ENV=production for the live website."],
+    ["PORT must be a whole number between 0 and 65535.", "Set PORT to the numeric port assigned by the hosting provider."],
+  ]) {
+    const startup = await runStartup({
+      error: Object.assign(new Error(message), { code: "RUNTIME_CONFIGURATION" }),
+    });
+    assert.deepEqual(startup.errors, [prefix + diagnostic]);
+    assert.equal(startup.process.exitCode, 1);
+  }
+  const unreadable = await runStartup({
+    loadingError: Object.assign(new Error(privateSentinel), { code: "ENV_CONFIGURATION" }),
+  });
+  assert.deepEqual(unreadable.events, ["load-env"]);
+  assert.deepEqual(unreadable.errors, [
+    prefix + "The private settings file could not be read. Check its location and file permissions.",
+  ]);
+  assert.equal(unreadable.process.exitCode, 1);
+  const origin = await runStartup({
+    error: Object.assign(new Error("PUBLIC_BASE_URL must be the website's HTTPS origin without a path."),
+      { code: "ENV_CONFIGURATION" }),
+  });
+  assert.deepEqual(origin.errors, [
+    prefix + "Set PUBLIC_BASE_URL to the current website's HTTPS origin, without a page path, query or fragment.",
+  ]);
+  assert.equal(origin.process.exitCode, 1);
+  const unsafeOrigin = await runStartup({
+    error: Object.assign(new Error(`PUBLIC_BASE_URL ${privateSentinel}`), { code: "ENV_CONFIGURATION" }),
+  });
+  assert.equal(unsafeOrigin.errors.some((message) => message.includes(privateSentinel)), false);
+  for (const code of ["toString", "__proto__", undefined]) {
+    const startup = await runStartup({ error: Object.assign(new Error(privateSentinel), { code }) });
+    assert.deepEqual(startup.errors, [prefix + fallback]);
+  }
+});
+
+test("startup defaults to production and preserves explicit test or development mode", async () => {
+  const production = await runStartup();
+  assert.equal(production.process.env.NODE_ENV, "production");
+  for (const mode of ["test", "development"]) {
+    const explicit = await runStartup({ env: { NODE_ENV: mode } });
+    assert.equal(explicit.process.env.NODE_ENV, mode);
+    assert.deepEqual(explicit.errors, []);
   }
 });
 

@@ -13,7 +13,7 @@ function defaultWebsitePages(subscriptionsEnabled = false) {
     contact: {
       title: "Questions are welcome.",
       intro: "Contact the team about plans, learning materials, billing or tuition.",
-      email: "hello@igcselibrary.my", phone: "", hours: "Monday–Friday, 9am–5pm MYT",
+      email: "hello@igcselibrary.com", phone: "", hours: "Monday–Friday, 9am–5pm MYT",
       sections: [
         { heading: "Can I download the materials?", body: "The viewer has no download control and does not provide the original PDF. Customers with access can print watermarked pages for personal use. Your browser may still offer Save as PDF; redistribution is not permitted." },
         { heading: subscriptionsEnabled ? "Can I cancel?" : "Will I be charged again?",
@@ -24,10 +24,10 @@ function defaultWebsitePages(subscriptionsEnabled = false) {
     },
     policies: {
       title: "Policies and terms",
-      intro: "Plain-language placeholders for the policies required before launch.",
+      intro: "How we handle your information, payments and use of learning materials.",
       sections: [
-        { heading: "Privacy policy", body: "Account, payment and enquiry information is used only to provide the requested services. Tutor application details, photos and CVs are stored privately for the owner to review and contact applicants. They are not published as public profiles. Production wording and retention arrangements must be reviewed and approved by the business." },
-        { heading: "Payments, cancellation and refunds", body: "Individual materials use one-time payments. Existing subscribers may cancel future renewals from their account; subscription access continues until the paid period ends. Refund eligibility must be defined in the approved policy before launch." },
+        { heading: "Privacy policy", body: "Account, payment and enquiry information is used to provide the requested services. Tutor application contact details and CVs are stored privately for the owner to review and contact applicants. If an application is approved, the owner can publish the tutor's teaching details and optional photo on tuition pages." },
+        { heading: "Payments, cancellation and refunds", body: "Individual materials use one-time payments. Existing subscribers may cancel future renewals from their account; subscription access continues until the paid period ends. Contact the team with payment, cancellation or refund questions." },
         { heading: "Terms of use", body: "Materials are licensed to the purchasing household for online viewing and personal printing. Copying, redistribution and access sharing are not permitted." },
       ],
     },

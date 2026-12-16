@@ -66,10 +66,10 @@ function openReset(f, value = token) {
   return f.renderResetPassword(new URLSearchParams({ token: value }));
 }
 
-test("customer/tutor and admin sign-in offer the same recovery route", () => {
+test("customer/tutor sign-in offers recovery while admin sign-in stays focused on administrator access", () => {
   const f = fixture();
   assert.match(f.renderSignIn(new URLSearchParams()), /href="#\/forgot-password">Forgot password\?/);
-  assert.match(f.renderAdmin(), /href="#\/forgot-password">Forgot password\?/);
+  assert.doesNotMatch(f.renderAdmin(), /href="#\/forgot-password">Forgot password\?/);
   assert.doesNotMatch(f.renderSignIn(new URLSearchParams({ mode: "signup" })), /Forgot password\?/);
 });
 

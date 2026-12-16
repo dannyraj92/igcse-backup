@@ -56,6 +56,8 @@ function fixture(storage = new Map()) {
       setResources(items) { resources = items; } };
   `, sandbox);
   const view = sandbox.module.exports;
+  view.state.staging.stripeConfigured = true;
+  view.state.staging.stripeMode = "test";
   view.setResources(structuredClone(materials));
   const click = async (action, resource) => {
     const target = {

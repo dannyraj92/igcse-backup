@@ -8,7 +8,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const { OAuth2Client } = require("google-auth-library");
 const { createGoogleAuth } = require("../google-auth");
-const { createAppServer, createStore } = require("../server");
+const { createAppServer, createStore, createProductionDatabase } = require("../server");
 
 const clientId = "123456789-testfixture.apps.googleusercontent.com";
 const { privateKey, publicKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -36,9 +36,9 @@ async function setup(context, options = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "igcse-google-test-"));
   const dbPath = path.join(directory, "database.json");
   const storagePath = path.join(directory, "materials");
-  const store = createStore(dbPath, storagePath);
+  const store = options.store || createStore(dbPath, storagePath);
   const server = createAppServer({
-    dbPath, storagePath, googleEnv: { GOOGLE_CLIENT_ID: clientId },
+    dbPath, storagePath, store, googleEnv: { GOOGLE_CLIENT_ID: clientId },
     googleClient: verifier(), ...options,
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -355,14 +355,44 @@ test("local Google pages use the same localhost cookie host as Stripe returns; A
 });
 
 test("production Google sign-in rejects HTTP and uses secure cookies behind the HTTPS proxy", async (context) => {
-  const { base, request } = await setup(context);
-  const previous = process.env.NODE_ENV;
-  context.after(() => { process.env.NODE_ENV = previous; });
-  process.env.NODE_ENV = "production";
-  assert.equal((await request("/api/auth/google/challenge", { intent: "signin" })).status, 503);
+  const publicOrigin = "https://library.example.test";
+  const env = {
+    NODE_ENV: "production", PUBLIC_BASE_URL: publicOrigin, COOKIE_SECURE: "false",
+    GOOGLE_CLIENT_ID: clientId,
+    ADMIN_EMAIL: "owner@google-production.example.test", ADMIN_PASSWORD: "DisposableGoogleOwner!2026",
+  };
+  let saved = createProductionDatabase(env);
+  const store = {
+    storagePath: path.join(os.tmpdir(), "unused-google-production-materials"),
+    read() { return structuredClone(saved); },
+    update(change) {
+      const next = structuredClone(saved);
+      const result = change(next);
+      saved = next;
+      return structuredClone(result);
+    },
+  };
+  const { request } = await setup(context, {
+    env, store, accountWorker: false, emailWorker: false,
+    mailer: { configured: false, async send() { assert.fail("Google tests never send email"); } },
+  });
+  assert.equal((await request("/api/auth/google/challenge", { intent: "signin" }, "", {
+    Origin: "http://library.example.test",
+  })).status, 403);
+  const proxyHeaders = { Origin: publicOrigin, Host: "upstream.internal", "x-forwarded-proto": "http" };
   const response = await request("/api/auth/google/challenge", { intent: "signin" }, "", {
-    Origin: base.replace("http:", "https:"), "x-forwarded-proto": "https",
+    ...proxyHeaders,
   });
   assert.equal(response.status, 200);
   assert.match(response.headers.getSetCookie()[0], /HttpOnly.*SameSite=Lax.*Secure/);
+  const { nonce } = await response.json();
+  const signedIn = await request("/api/auth/google/credential", {
+    credential: token(nonce),
+  }, cookies(response), proxyHeaders);
+  assert.equal(signedIn.status, 201);
+  assert.match(signedIn.headers.getSetCookie().find((value) => value.startsWith("igcse_session=")),
+    /HttpOnly.*SameSite=Lax.*Secure/);
+  assert.match(signedIn.headers.getSetCookie().find((value) => value.startsWith("igcse_google=")),
+    /Max-Age=0.*Secure/);
+  assert.equal((await signedIn.json()).user.role, "customer");
 });
