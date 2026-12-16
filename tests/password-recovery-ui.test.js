@@ -182,7 +182,7 @@ test("successful reset posts once, clears private cached state and leaves the us
   const html = f.renderResetPassword(new URLSearchParams());
   assert.match(html, /Password reset/);
   assert.match(html, /href="#\/signin"/);
-  assert.match(html, /href="#\/admin"/);
+  assert.doesNotMatch(html, /href="#\/admin"/);
   assert.doesNotMatch(html, /id="reset-password-form"/);
   assert.equal(f.routes.length, 0);
   assert.equal(f.storage.some((entry) => entry.includes(token) || entry.includes(password)), false);

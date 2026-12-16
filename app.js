@@ -1864,7 +1864,6 @@ function clearPasswordRecovery() {
 function passwordRecoveryLinks() {
   return `<div class="password-recovery-actions">
     <a class="button secondary" href="#/signin">Back to sign in</a>
-    <a class="profile-back-link" href="#/admin">Admin sign-in</a>
   </div>`;
 }
 
